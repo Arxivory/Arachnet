@@ -109,6 +109,8 @@ def test_ingests_ifc_geometry_into_floor_glb_and_wired_graph_artifacts(tmp_path)
     assert result.metadata["floor_count"] == 1
     assert result.metadata["rendered_element_count"] >= 1
     assert result.metadata["graph_schema_version"] == "1.0.0"
+    assert result.metadata["routeable_conduit_edge_count"] == 0
+    assert result.metadata["uncalibrated_conduit_edge_count"] == 0
     assert result.floors[0]["name"] == "Floor 1"
     assert any(item["code"] == "no_cable_pathways" for item in result.diagnostics)
 
@@ -116,6 +118,11 @@ def test_ingests_ifc_geometry_into_floor_glb_and_wired_graph_artifacts(tmp_path)
     scene = trimesh.load(output_dir / glb_artifact["filename"], file_type="glb")
     assert isinstance(scene, trimesh.Scene)
     assert len(scene.geometry) >= 1
+    assert all(
+        len(mesh.visual.vertex_colors) > 0
+        and mesh.visual.vertex_colors[0].tolist() == [205, 213, 224, 255]
+        for mesh in scene.geometry.values()
+    )
 
     manifest = json.loads((output_dir / "manifest.json").read_text(encoding="utf-8"))
     graph = json.loads((output_dir / "spatial-graph.json").read_text(encoding="utf-8"))

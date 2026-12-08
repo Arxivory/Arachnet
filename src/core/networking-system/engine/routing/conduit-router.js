@@ -87,9 +87,9 @@ export class ConduitRouter {
         segment.startJunctionId === segment.endJunctionId) {
         throw new TypeError(`Conduit segment ${segment.id} must connect two distinct known junctions.`);
       }
-      const capacityMm2 = segment.capacityMm2 ?? 4000;
+      const capacityMm2 = segment.capacityMm2 ?? null;
       const maxFillRatio = segment.maxFillRatio ?? 0.4;
-      if (!Number.isFinite(capacityMm2) || capacityMm2 <= 0 ||
+      if ((capacityMm2 !== null && (!Number.isFinite(capacityMm2) || capacityMm2 <= 0)) ||
         !Number.isFinite(maxFillRatio) || maxFillRatio <= 0 || maxFillRatio > 0.4) {
         throw new RangeError(`Conduit segment ${segment.id} must have positive capacity and at most 40% fill.`);
       }
@@ -107,7 +107,7 @@ export class ConduitRouter {
     }
   }
 
-  route(startPosition, endPosition, { cableAreaMm2 = 0 } = {}) {
+  route(startPosition, endPosition, { cableAreaMm2 = 0, floorId = null } = {}) {
     const start = vector3(startPosition, "Route start");
     const end = vector3(endPosition, "Route end");
     if (!Number.isFinite(cableAreaMm2) || cableAreaMm2 < 0) {
@@ -115,8 +115,8 @@ export class ConduitRouter {
     }
     if (this.junctions.size === 0) throw new Error("Cannot route without structural junctions.");
 
-    const startJunction = this.findNearestJunction(start);
-    const endJunction = this.findNearestJunction(end);
+    const startJunction = this.findNearestJunction(start, floorId);
+    const endJunction = this.findNearestJunction(end, floorId);
     const distances = new Map([[startJunction.id, 0]]);
     const previous = new Map();
     const open = new MinHeap();
@@ -224,23 +224,33 @@ export class ConduitRouter {
   getSegmentFillRatio(segmentId) {
     const segment = this.segments.get(segmentId);
     if (!segment) throw new Error(`Unknown conduit segment: ${segmentId}`);
+    if (!Number.isFinite(segment.capacityMm2)) {
+      throw new Error(`Conduit segment ${segmentId} has no verified cross-sectional capacity.`);
+    }
     return (segment.usedCrossSectionMm2 ?? 0) / segment.capacityMm2;
   }
 
-  findNearestJunction(position) {
+  findNearestJunction(position, floorId = null) {
     let nearest = null;
     let nearestDistance = Infinity;
     for (const junction of this.junctions.values()) {
+      if (floorId !== null && junction.floorId !== floorId) continue;
       const distance = distance3D(position, junction.position);
       if (distance < nearestDistance) {
         nearest = junction;
         nearestDistance = distance;
       }
     }
+    if (!nearest) {
+      throw new Error(floorId
+        ? `No structural junctions are available on floor ${floorId}.`
+        : "Cannot route without structural junctions.");
+    }
     return nearest;
   }
 
   hasCapacity(segment, cableAreaMm2) {
+    if (!Number.isFinite(segment.capacityMm2)) return false;
     const maximumArea = segment.capacityMm2 * segment.maxFillRatio;
     return (segment.usedCrossSectionMm2 ?? 0) + cableAreaMm2 <= maximumArea + 1e-9;
   }

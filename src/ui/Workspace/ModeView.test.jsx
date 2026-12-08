@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react";
+import * as THREE from "three";
 import LogicalModeView from "./LogicalModeView";
 import PhysicalModeView from "./PhysicalModeView";
 import { ApplicationStateManager } from "../state/application-state-manager";
@@ -81,7 +82,7 @@ test("renders Physical nodes as library-style device tiles and supports pan mode
   });
 });
 
-test("does not display the demo floor plan for an imported BIM floor", () => {
+test("does not substitute the demo plan when imported floor geometry is unavailable", () => {
   const { container } = render(
     <PhysicalModeView
       floor={{ label: "Imported Level 1", isBimImported: true }}
@@ -91,7 +92,33 @@ test("does not display the demo floor plan for an imported BIM floor", () => {
   );
 
   expect(container.querySelector(".floorplan-underlay")).not.toBeInTheDocument();
-  expect(screen.getByText(/IFC floor-plan projection is not available yet/)).toBeInTheDocument();
+  expect(screen.getByText(/No usable floor-plan geometry/)).toBeInTheDocument();
+});
+
+test("projects only the current imported floor model into the Physical plan", () => {
+  const floorId = "bim-import-floor-1";
+  const floorModel = new THREE.Group();
+  floorModel.add(new THREE.Mesh(new THREE.BoxGeometry(8, 5, 3)));
+  canvasContext.stroke.mockClear();
+
+  const { container } = render(
+    <PhysicalModeView
+      floor={{
+        id: floorId,
+        label: "Imported Level 1",
+        zMin: 0,
+        zMax: 3.2,
+        isBimImported: true,
+      }}
+      devices={[]}
+      links={[]}
+      importedModels={[{ floorId, object3D: floorModel }]}
+    />
+  );
+
+  expect(container.querySelector(".floorplan-underlay")).not.toBeInTheDocument();
+  expect(screen.queryByText(/No usable floor-plan geometry/)).not.toBeInTheDocument();
+  expect(canvasContext.stroke).toHaveBeenCalled();
 });
 
 test("connects devices with the Logical cable tool by selecting free ports", () => {

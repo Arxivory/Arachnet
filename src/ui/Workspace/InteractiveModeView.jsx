@@ -1,7 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { FpsController, MultiFloorWorld } from "../../core/rendering-engine";
-import { createDemoFloorModel, createDemoLinkModel, DEMO_FLOORS } from "./demo-data";
+import {
+  createDemoFloorModel,
+  createDemoLinkModel,
+  createSpatialPathwayModel,
+  DEMO_FLOORS,
+} from "./demo-data";
 
 function disposeObject(object) {
   if (!object) return;
@@ -17,6 +22,8 @@ export default function InteractiveModeView({
   links = [],
   floors = DEMO_FLOORS,
   importedModels = [],
+  junctions = [],
+  pathways = [],
   active = false,
 }) {
   const canvasRef = useRef(null);
@@ -30,16 +37,26 @@ export default function InteractiveModeView({
   const linksRef = useRef(links);
   const floorsRef = useRef(floors);
   const importedModelsRef = useRef(importedModels);
+  const junctionsRef = useRef(junctions);
+  const pathwaysRef = useRef(pathways);
   devicesRef.current = devices;
   linksRef.current = links;
   floorsRef.current = floors;
   importedModelsRef.current = importedModels;
+  junctionsRef.current = junctions;
+  pathwaysRef.current = pathways;
   const floorGeometryKey = useMemo(() => JSON.stringify(
     floors.map(({ id, zMin, zMax }) => ({ id, zMin, zMax }))
   ), [floors]);
   const importedGeometryKey = useMemo(() => JSON.stringify(
     importedModels.map(({ id, floorId }) => ({ id, floorId }))
   ), [importedModels]);
+  const pathwayGeometryKey = useMemo(() => JSON.stringify(pathways.map((pathway) => ({
+    id: pathway.id,
+    start: pathway.start,
+    end: pathway.end,
+    conduitType: pathway.conduitType,
+  }))), [pathways]);
   const [renderError, setRenderError] = useState("");
   const deviceGeometryKey = useMemo(() => JSON.stringify(devices.map((device) => ({
     id: device.id,
@@ -122,16 +139,22 @@ export default function InteractiveModeView({
       const currentFloors = floorsRef.current;
       const currentImportedModels = importedModelsRef.current;
       world.setFloors(currentFloors);
-      const nextModels = currentFloors.map((floor) =>
-        createDemoFloorModel(floor.id, devicesRef.current, [], currentFloors)
-      );
-      nextModels.forEach((model, index) => {
-        const floorId = currentFloors[index].id;
+      const nextContents = currentFloors.map((floor) => {
         const content = new THREE.Group();
-        for (const importedModel of currentImportedModels.filter((item) => item.floorId === floorId)) {
+        for (const importedModel of currentImportedModels.filter((item) => item.floorId === floor.id)) {
           content.add(importedModel.object3D.clone(true));
         }
-        content.add(model);
+        const model = createDemoFloorModel(floor.id, devicesRef.current, [], currentFloors);
+        const pathwayModel = createSpatialPathwayModel(
+          junctionsRef.current,
+          pathwaysRef.current,
+          floor
+        );
+        content.add(model, pathwayModel);
+        return { content, owned: [model, pathwayModel] };
+      });
+      nextContents.forEach(({ content }, index) => {
+        const floorId = currentFloors[index].id;
         world.setFloorContent(floorId, [content]);
       });
       if (importedGeometryKey && framedImportKeyRef.current !== importedGeometryKey) {
@@ -148,7 +171,7 @@ export default function InteractiveModeView({
         framedImportKeyRef.current = importedGeometryKey;
       }
       modelsRef.current.forEach(disposeObject);
-      modelsRef.current = nextModels;
+      modelsRef.current = nextContents.flatMap(({ owned }) => owned);
       if (linkModelRef.current) world.scene.remove(linkModelRef.current);
       disposeObject(linkModelRef.current);
       linkModelRef.current = createDemoLinkModel(linksRef.current);
@@ -157,7 +180,13 @@ export default function InteractiveModeView({
     } catch (error) {
       setRenderError(error.message);
     }
-  }, [deviceGeometryKey, floorGeometryKey, importedGeometryKey, linkGeometryKey]);
+  }, [
+    deviceGeometryKey,
+    floorGeometryKey,
+    importedGeometryKey,
+    linkGeometryKey,
+    pathwayGeometryKey,
+  ]);
 
   useEffect(() => {
     if (!active || !worldRef.current || !controllerRef.current) return undefined;

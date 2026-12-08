@@ -5,7 +5,7 @@ export class Physical2DRenderer {
   }
 
   render(
-    { floorplanImage = null, devices = [], links = [], transform },
+    { floorplanImage = null, floorplanLines = [], devices = [], links = [], transform },
     { pixelRatio = 1, renderDevices = true } = {}
   ) {
     if (!transform || typeof transform.toViewport !== "function") {
@@ -27,6 +27,19 @@ export class Physical2DRenderer {
         source.y + source.height,
       ]);
       context.drawImage(floorplanImage, left, top, right - left, bottom - top);
+    }
+
+    if (floorplanLines.length > 0) {
+      context.beginPath();
+      for (const [start, end] of floorplanLines) {
+        const [startX, startY] = transform.toViewport(start);
+        const [endX, endY] = transform.toViewport(end);
+        context.moveTo(startX, startY);
+        context.lineTo(endX, endY);
+      }
+      context.strokeStyle = "#94a3b8";
+      context.lineWidth = 1;
+      context.stroke();
     }
 
     for (const link of links) {

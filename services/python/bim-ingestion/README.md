@@ -39,13 +39,21 @@ Set `REACT_APP_BIM_INGESTION_API_URL` before starting/building the frontend to
 override its default `http://127.0.0.1:8000` service URL. Start this service
 separately with the venv command above; it is not started by the React/Electron
 development script.
-The application imports per-floor GLBs into the 3D and Interactive views and
-stores the wired graph with BIM floors in application state. Routing cables
-through imported floors is intentionally blocked until the extracted conduit
-graph and its uncalibrated capacity fields can be handled without substituting
-the demo routing network.
-The imported GLB is not yet projected into the Physical 2D mode; that view
-shows a notice instead of substituting the demo floor plan.
+The application imports per-floor GLBs into the 3D and Interactive views,
+stores the wired graph with BIM floors, and reports extracted versus routeable
+pathway counts. Use **Route Cables** to check for usable pathways and route
+pending Ethernet links. If a floor has no usable pathway graph, the app opens
+the 3D manual pathway editor for conduit, cable tray, ladder rack, or riser
+segments. Manually entered cross-sectional capacity is required; unknown IFC
+capacity is never replaced with an assumed value.
+Manual pathway points and routing reservations currently live in application
+memory and are not written back into the IFC or the ingestion service's graph.
+The 3D editor accepts 3D junction waypoints; change elevation between clicks
+to draw vertical riser transitions. Same-floor endpoints within 0.1 m merge
+into one junction.
+The frontend projects sharp edges from each floor's imported GLB into its
+Physical 2D plan. GLB meshes are exported with a neutral architectural gray
+material so the geometry remains visible in the 3D CAD view.
 Jobs are held in memory for this single-process prototype; source IFC files are
 deleted after processing, while generated artifacts remain under the data
 directory. A process restart clears job status; persistent job storage is a
@@ -77,12 +85,19 @@ job state moves to durable/shared storage.
 - `IfcCableCarrierSegment` geometry is reduced to representative endpoints
   using its principal axis. Nearby endpoints and `IfcCableCarrierFitting`
   geometry centers are clustered with a recorded 0.1 m tolerance.
+- The manifest and job metadata distinguish extracted pathway edges from
+  routeable edges. IFC edges without a verified cross-sectional capacity are
+  diagnostic-only for routing until capacity is supplied.
 - Conduit edge length is measured in 3D between the resulting junctions.
   Capacity and fill are left `null` unless the IFC explicitly provides
   calibrated values; this version does not infer tray capacity.
 - The graph initially contains junction and conduit elements only. The
   application can add device nodes and device-to-junction access edges after
   devices are placed and snapped.
+- The current routing ceiling is 40% pathway fill and copper Ethernet paths
+  are checked against 100 m. These are research-model constraints, not a
+  substitute for local code review, manufacturer capacity data, bend-radius
+  checks, or installation approval.
 - Missing pathways, geometry, storeys, unassigned elements, and collapsed
   pathway segments are surfaced as diagnostics. Path endpoints derived from
   a segment's principal axis are estimates; IFC connectivity relations and

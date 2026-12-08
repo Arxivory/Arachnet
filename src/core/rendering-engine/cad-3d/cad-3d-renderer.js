@@ -23,6 +23,9 @@ export class Cad3DRenderer {
     this.target = new THREE.Vector3();
     this.scene.add(new THREE.AmbientLight(0xffffff, 1.5));
     this.scene.add(new THREE.HemisphereLight(0xffffff, 0x64748b, 1));
+    const keyLight = new THREE.DirectionalLight(0xffffff, 2);
+    keyLight.position.set(-5, -8, 14);
+    this.scene.add(keyLight);
     this.resizeObserver = typeof ResizeObserver === "undefined"
       ? null
       : new ResizeObserver(() => this.resize());

@@ -1,7 +1,6 @@
 import { Undo2, Redo2 } from "lucide-react";
 import { useRef, useState } from "react";
 import {
-  Network,
   FileDown,
   Save,
   MousePointer,
@@ -14,6 +13,7 @@ import {
   Box,
   Compass,
   LoaderCircle,
+  Route,
   X,
 } from "lucide-react";
 import { VIEW_MODES } from "../../core/rendering-engine";
@@ -31,11 +31,15 @@ export default function Toolbar({
   interactionMode = "select",
   onInteractionModeChange = () => {},
   onImportBim = async () => ({}),
+  onRouteCables = async () => ({ routedCount: 0 }),
+  onDrawPathway = () => {},
+  pathwayReadiness = { available: true, routeablePathwayCount: 0 },
 }) {
   const viewState = useViewState(viewController);
   const fileInputRef = useRef(null);
   const importControllerRef = useRef(null);
   const [importState, setImportState] = useState({ status: "idle", message: "" });
+  const [routeState, setRouteState] = useState({ status: "idle", message: "" });
 
   async function handleImportSelection(event) {
     const file = event.target.files?.[0];
@@ -66,6 +70,25 @@ export default function Toolbar({
       });
     } finally {
       if (importControllerRef.current === controller) importControllerRef.current = null;
+    }
+  }
+
+  async function handleRouteCables() {
+    setRouteState({ status: "processing", message: "Checking pathways..." });
+    try {
+      const result = await onRouteCables();
+      setRouteState({
+        status: result.needsPathways ? "warning" : "success",
+        message: result.message ?? (
+          result.routedCount > 0
+            ? `Routed ${result.routedCount} cables${result.overLengthCount
+              ? ` - ${result.overLengthCount} exceed 100 m`
+              : ""}`
+            : "No unrouted cables are waiting."
+        ),
+      });
+    } catch (error) {
+      setRouteState({ status: "error", message: error.message });
     }
   }
 
@@ -193,10 +216,37 @@ export default function Toolbar({
 
       <div className="toolbar-group ml-auto">
         <div className="toolbar-row">
-          <button className="simulate-btn">
-            <Network size={16} /> Route Cables
+          {viewState.mode === VIEW_MODES.CAD && viewState.floorId && (
+            <button
+              className="toolbar-btn"
+              type="button"
+              title={`${pathwayReadiness.routeablePathwayCount} routeable pathway segments on this floor`}
+              onClick={onDrawPathway}
+            >
+              <Building size={16} /> Draw Pathway
+            </button>
+          )}
+          <button
+            className="simulate-btn"
+            type="button"
+            onClick={handleRouteCables}
+            disabled={routeState.status === "processing"}
+          >
+            {routeState.status === "processing"
+              ? <LoaderCircle className="bim-import-spinner" size={16} />
+              : <Route size={16} />}
+            Route Cables
           </button>
         </div>
+        {routeState.message && (
+          <span
+            className={`bim-import-status${routeState.status === "error" ? " error" : ""}`}
+            role={routeState.status === "error" ? "alert" : "status"}
+            title={routeState.message}
+          >
+            {routeState.message}
+          </span>
+        )}
         <span className="toolbar-label">Network</span>
       </div>
     </div>

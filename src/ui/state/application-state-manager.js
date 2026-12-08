@@ -22,6 +22,13 @@ import {
 import { createDemoConduitNetwork, DEMO_FLOORPLAN_PIXELS_PER_METER } from "../Workspace/demo-data";
 
 const DEMO_CABLE_DIAMETER_MM = 6.5;
+const MANUAL_PATHWAY_TYPES = new Set([
+  "pvc-conduit",
+  "metal-conduit",
+  "metal-tray",
+  "ladder-rack",
+  "riser",
+]);
 
 function cableAreaMm2(diameterMm) {
   if (!Number.isFinite(diameterMm) || diameterMm <= 0) {
@@ -99,6 +106,7 @@ export class ApplicationStateManager {
     this.networkManager = new NetworkManager(new NetworkTopology());
     this.conduitRouter = new ConduitRouter(createDemoConduitNetwork(this.floors));
     this.bimImports = [];
+    this.manualPathways = [];
     this.placements = new Map();
     this.listeners = new Set();
     this.selectedDeviceId = null;
@@ -239,10 +247,34 @@ export class ApplicationStateManager {
       };
     });
 
+    const junctions = [...this.conduitRouter.junctions.values()].map((junction) => ({
+      ...junction,
+      position: [...junction.position],
+    }));
+    const junctionById = new Map(junctions.map((junction) => [junction.id, junction]));
+    const pathways = [...this.conduitRouter.segments.values()].map((segment) => ({
+      id: segment.id,
+      floorId: segment.floorId ?? null,
+      conduitType: segment.conduitType ?? "conduit",
+      capacityMm2: segment.capacityMm2,
+      maxFillRatio: segment.maxFillRatio,
+      usedCrossSectionMm2: segment.usedCrossSectionMm2 ?? 0,
+      start: [...junctionById.get(segment.startJunctionId).position],
+      end: [...junctionById.get(segment.endJunctionId).position],
+      startJunctionId: segment.startJunctionId,
+      endJunctionId: segment.endJunctionId,
+    }));
     this.snapshot = {
       floors: this.floors.map((floor) => ({ ...floor })),
       devices,
       links,
+      junctions,
+      pathways,
+      pathwayReadiness: this.getPathwayReadiness(),
+      manualPathways: this.manualPathways.map((pathway) => ({
+        ...pathway,
+        points: pathway.points.map((point) => [...point]),
+      })),
       bimImports: this.bimImports.map((bimImport) => ({
         ...bimImport,
         floors: bimImport.floors.map((floor) => ({ ...floor })),
@@ -275,6 +307,7 @@ export class ApplicationStateManager {
       throw new TypeError("A BIM import requires floors and a spatial graph with nodes and edges.");
     }
     const floorIds = new Set(this.floorById.keys());
+    const addedFloorIds = new Set();
     for (const floor of floors) {
       if (!floor?.id || !floor?.sourceFloorId || !floor?.label ||
         !Number.isFinite(floor.zMin) || !Number.isFinite(floor.zMax) ||
@@ -282,6 +315,7 @@ export class ApplicationStateManager {
         throw new TypeError(`Invalid or duplicate BIM floor: ${floor?.id ?? "(unknown)"}`);
       }
       floorIds.add(floor.id);
+      addedFloorIds.add(floor.id);
     }
     const floorIdBySourceId = new Map(floors.map((floor) => [floor.sourceFloorId, floor.id]));
     const imported = {
@@ -303,12 +337,255 @@ export class ApplicationStateManager {
       diagnostics: [...diagnostics, ...(graph.diagnostics ?? [])].map((diagnostic) => ({ ...diagnostic })),
     };
     for (const floor of imported.floors) {
-      this.floors.push(floor);
-      this.floorById.set(floor.id, floor);
+      const importedFloor = { ...floor, isBimImported: true };
+      this.floors.push(importedFloor);
+      this.floorById.set(importedFloor.id, importedFloor);
     }
     this.bimImports.push(imported);
+    try {
+      this.rebuildConduitRouter();
+    } catch (error) {
+      this.bimImports.pop();
+      this.floors = this.floors.filter((floor) => !addedFloorIds.has(floor.id));
+      this.floorById = new Map(this.floors.map((floor) => [floor.id, floor]));
+      throw error;
+    }
     this.publish();
     return imported;
+  }
+
+  createConduitRouter() {
+    const demoFloors = this.floors.filter((floor) => !floor.isBimImported);
+    const demoNetwork = createDemoConduitNetwork(demoFloors);
+    const junctions = [...demoNetwork.junctions];
+    const segments = [...demoNetwork.segments];
+
+    for (const bimImport of this.bimImports) {
+      const junctionIdBySourceId = new Map();
+      for (const node of bimImport.nodes) {
+        const junctionId = `${bimImport.id}:${node.id}`;
+        junctionIdBySourceId.set(node.id, junctionId);
+        junctions.push({
+          id: junctionId,
+          kind: node.kind,
+          floorId: node.floor_id,
+          position: [...node.position_m],
+        });
+      }
+      for (const edge of bimImport.edges) {
+        const startJunctionId = junctionIdBySourceId.get(edge.source);
+        const endJunctionId = junctionIdBySourceId.get(edge.target);
+        if (!startJunctionId || !endJunctionId) {
+          throw new TypeError(`BIM pathway ${edge.id} references an unknown junction.`);
+        }
+        segments.push({
+          id: `${bimImport.id}:${edge.id}`,
+          floorId: edge.floor_id,
+          startJunctionId,
+          endJunctionId,
+          conduitType: edge.conduit_type ?? "conduit",
+          capacityMm2: edge.capacity_mm2,
+          maxFillRatio: edge.max_fill_ratio ?? 0.4,
+        });
+      }
+    }
+
+    for (const pathway of this.manualPathways) {
+      const sourceImport = this.bimImports.find((bimImport) =>
+        bimImport.floors.some((floor) => floor.id === pathway.floorId)
+      );
+      const pathwayFloors = sourceImport
+        ? this.floors.filter((floor) =>
+          sourceImport.floors.some((importedFloor) => importedFloor.id === floor.id)
+        )
+        : this.floors.filter((floor) => !floor.isBimImported);
+      pathwayFloors.sort((left, right) => right.zMin - left.zMin);
+      const nodeIds = pathway.points.map((position, index) => {
+        const pointFloor = pathwayFloors.find((floor) =>
+          position[2] >= floor.zMin && position[2] <= floor.zMax
+        );
+        const floorId = pointFloor?.id ?? pathway.floorId;
+        const existing = junctions.find((junction) =>
+          junction.floorId === floorId &&
+          Math.hypot(
+            junction.position[0] - position[0],
+            junction.position[1] - position[1],
+            junction.position[2] - position[2]
+          ) <= 0.1
+        );
+        if (existing) {
+          if (pathway.conduitType === "riser") existing.kind = "riser-drop";
+          return existing.id;
+        }
+        const id = `${pathway.id}:junction-${index + 1}`;
+        junctions.push({
+          id,
+          kind: pathway.conduitType === "riser" ? "riser-drop"
+            : index === 0 || index === pathway.points.length - 1 ? "segment-end"
+              : "intersection",
+          floorId,
+          position: [...position],
+        });
+        return id;
+      });
+      for (let index = 0; index < pathway.points.length - 1; index += 1) {
+        segments.push({
+          id: `${pathway.id}:segment-${index + 1}`,
+          floorId: pathway.floorId,
+          startJunctionId: nodeIds[index],
+          endJunctionId: nodeIds[index + 1],
+          conduitType: pathway.conduitType,
+          capacityMm2: pathway.capacityMm2,
+          maxFillRatio: pathway.maxFillRatio,
+        });
+      }
+    }
+
+    return new ConduitRouter({ junctions, segments });
+  }
+
+  rebuildConduitRouter() {
+    const nextRouter = this.createConduitRouter();
+    const routeUpdates = [];
+    for (const link of this.networkManager.topology.links.values()) {
+      if (!link.routingAlgorithm) continue;
+      const deviceA = this.networkManager.findDeviceForPort(link.portAId);
+      const deviceB = this.networkManager.findDeviceForPort(link.portBId);
+      const route = nextRouter.route(
+        this.worldPosition(deviceA),
+        this.worldPosition(deviceB),
+        {
+          cableAreaMm2: link.cableAreaMm2,
+          floorId: deviceA.floorId === deviceB.floorId ? deviceA.floorId : null,
+        }
+      );
+      nextRouter.reserveRoute(link.id, route, link.cableAreaMm2);
+      routeUpdates.push({ link, route });
+    }
+    this.conduitRouter = nextRouter;
+    for (const { link, route } of routeUpdates) {
+      link.routePoints = route.routePoints;
+      link.junctionIds = route.junctionIds;
+      link.conduitSegmentIds = route.segmentIds;
+      link.routingAlgorithm = route.algorithm;
+    }
+  }
+
+  getPathwayReadiness(floorId = null) {
+    const segments = [...this.conduitRouter.segments.values()].filter((segment) =>
+      floorId === null || segment.floorId === floorId
+    );
+    const routeablePathwayCount = segments.filter((segment) =>
+      Number.isFinite(segment.capacityMm2)
+    ).length;
+    const uncalibratedPathwayCount = segments.length - routeablePathwayCount;
+    return {
+      floorId,
+      pathwayCount: segments.length,
+      routeablePathwayCount,
+      uncalibratedPathwayCount,
+      available: routeablePathwayCount > 0,
+    };
+  }
+
+  addManualPathway({ floorId, points, conduitType, capacityMm2, maxFillRatio = 0.4 }) {
+    if (!this.floorById.has(floorId)) throw new Error(`Unknown floor: ${floorId}`);
+    if (!MANUAL_PATHWAY_TYPES.has(conduitType)) {
+      throw new TypeError(`Unsupported pathway type: ${conduitType}`);
+    }
+    if (!Array.isArray(points) || points.length < 2) {
+      throw new TypeError("A pathway requires at least two 3D junction coordinates.");
+    }
+    const normalizedPoints = points.map((point, index) => {
+      if (!Array.isArray(point) || point.length !== 3 ||
+        point.some((coordinate) => !Number.isFinite(coordinate))) {
+        throw new TypeError(`Pathway point ${index + 1} must be a finite [x, y, z] coordinate in meters.`);
+      }
+      return [...point];
+    });
+    if (conduitType !== "riser" && normalizedPoints.some((point, index) =>
+      index > 0 && Math.abs(point[2] - normalizedPoints[index - 1][2]) > 0.1
+    )) {
+      throw new TypeError("Use the riser pathway type for vertical floor-to-floor transitions.");
+    }
+    if (normalizedPoints.some((point, index) =>
+      index > 0 && point.every((coordinate, axis) => coordinate === normalizedPoints[index - 1][axis])
+    )) {
+      throw new TypeError("A pathway cannot contain zero-length segments.");
+    }
+    if (!Number.isFinite(capacityMm2) || capacityMm2 <= 0) {
+      throw new TypeError("Enter the pathway's verified internal cross-sectional area in mm².");
+    }
+    if (!Number.isFinite(maxFillRatio) || maxFillRatio <= 0 || maxFillRatio > 0.4) {
+      throw new RangeError("Pathway fill ratio must be positive and no greater than the 40% design ceiling.");
+    }
+
+    const pathway = {
+      id: `manual-pathway-${this.manualPathways.length + 1}`,
+      floorId,
+      conduitType,
+      capacityMm2,
+      maxFillRatio,
+      points: normalizedPoints,
+    };
+    this.manualPathways.push(pathway);
+    try {
+      this.rebuildConduitRouter();
+    } catch (error) {
+      this.manualPathways.pop();
+      throw error;
+    }
+    this.publish();
+    return pathway;
+  }
+
+  routeCables({ floorId = null } = {}) {
+    const readiness = this.getPathwayReadiness(floorId);
+    if (!readiness.available) {
+      throw new Error(readiness.uncalibratedPathwayCount > 0
+        ? "Pathways were extracted, but their usable cross-sectional capacities are unknown. Draw a pathway with verified capacity before routing."
+        : "No pathway segments are available. Draw the cable pathways before routing.");
+    }
+    const pendingLinks = [...this.networkManager.topology.links.values()].filter((link) => {
+      if (link.routingAlgorithm) return false;
+      if (floorId === null) return true;
+      const deviceA = this.networkManager.findDeviceForPort(link.portAId);
+      const deviceB = this.networkManager.findDeviceForPort(link.portBId);
+      return deviceA.floorId === floorId || deviceB.floorId === floorId;
+    });
+    const routeUpdates = [];
+    try {
+      for (const link of pendingLinks) {
+        const deviceA = this.networkManager.findDeviceForPort(link.portAId);
+        const deviceB = this.networkManager.findDeviceForPort(link.portBId);
+        const route = this.conduitRouter.route(
+          this.worldPosition(deviceA),
+          this.worldPosition(deviceB),
+          {
+            cableAreaMm2: link.cableAreaMm2,
+            floorId: deviceA.floorId === deviceB.floorId ? deviceA.floorId : null,
+          }
+        );
+        this.conduitRouter.reserveRoute(link.id, route, link.cableAreaMm2);
+        routeUpdates.push({ link, route });
+      }
+    } catch (error) {
+      routeUpdates.forEach(({ link }) => this.conduitRouter.releaseRoute(link.id));
+      throw error;
+    }
+    for (const { link, route } of routeUpdates) {
+      link.routePoints = route.routePoints;
+      link.junctionIds = route.junctionIds;
+      link.conduitSegmentIds = route.segmentIds;
+      link.routingAlgorithm = route.algorithm;
+    }
+    this.publish();
+    return {
+      routedCount: routeUpdates.length,
+      overLengthCount: routeUpdates.filter(({ route }) =>
+        route.distanceComplianceStatus === "violated"
+      ).length,
+    };
   }
 
   worldPosition(device) {
@@ -325,47 +602,56 @@ export class ApplicationStateManager {
     cableType = "cat6",
     cableDiameterMm = DEMO_CABLE_DIAMETER_MM,
     status = "up",
+    autoRoute = true,
   }) {
     const deviceA = this.networkManager.findDeviceForPort(portAId);
     const deviceB = this.networkManager.findDeviceForPort(portBId);
-    const importedFloorIds = new Set(this.bimImports.flatMap((bimImport) =>
-      bimImport.floors.map((floor) => floor.id)
-    ));
-    if (importedFloorIds.has(deviceA.floorId) || importedFloorIds.has(deviceB.floorId)) {
-      throw new Error(
-        "Cable routing on imported BIM floors is unavailable until their conduit graph is integrated."
-      );
-    }
     const area = cableAreaMm2(cableDiameterMm);
-    const route = this.conduitRouter.route(
-      this.worldPosition(deviceA),
-      this.worldPosition(deviceB),
-      { cableAreaMm2: area }
-    );
-    this.conduitRouter.reserveRoute(id, route, area);
+    const route = autoRoute
+      ? this.conduitRouter.route(
+        this.worldPosition(deviceA),
+        this.worldPosition(deviceB),
+        {
+          cableAreaMm2: area,
+          floorId: deviceA.floorId === deviceB.floorId ? deviceA.floorId : null,
+        }
+      )
+      : null;
+    if (route) this.conduitRouter.reserveRoute(id, route, area);
     try {
       const link = this.networkManager.connectEthernet({
         id,
         portAId,
         portBId,
         cableType,
-        routePoints: route.routePoints,
-        junctionIds: route.junctionIds,
-        conduitSegmentIds: route.segmentIds,
-        routingAlgorithm: route.algorithm,
+        routePoints: route?.routePoints,
+        junctionIds: route?.junctionIds,
+        conduitSegmentIds: route?.segmentIds,
+        routingAlgorithm: route?.algorithm,
         cableAreaMm2: area,
       });
       if (status === "down") this.networkManager.setPortStatus(portAId, "down");
       return link;
     } catch (error) {
-      this.conduitRouter.releaseRoute(id);
+      if (route) this.conduitRouter.releaseRoute(id);
       throw error;
     }
   }
 
-  connectEthernet(portAId, portBId, { cableType = "cat6", cableDiameterMm = DEMO_CABLE_DIAMETER_MM } = {}) {
+  connectEthernet(portAId, portBId, {
+    cableType = "cat6",
+    cableDiameterMm = DEMO_CABLE_DIAMETER_MM,
+    autoRoute = true,
+  } = {}) {
     const id = `link-${this.nextLinkNumber}`;
-    const link = this.createPlannedLink({ id, portAId, portBId, cableType, cableDiameterMm });
+    const link = this.createPlannedLink({
+      id,
+      portAId,
+      portBId,
+      cableType,
+      cableDiameterMm,
+      autoRoute,
+    });
     this.nextLinkNumber += 1;
     this.publish();
     return link;
@@ -707,8 +993,10 @@ export class ApplicationStateManager {
 
   rerouteLinksForDevice(deviceId) {
     const connectedLinks = [...this.networkManager.topology.links.values()].filter((link) =>
-      this.networkManager.findDeviceForPort(link.portAId).id === deviceId ||
-      this.networkManager.findDeviceForPort(link.portBId).id === deviceId
+      link.routingAlgorithm && (
+        this.networkManager.findDeviceForPort(link.portAId).id === deviceId ||
+        this.networkManager.findDeviceForPort(link.portBId).id === deviceId
+      )
     );
     if (connectedLinks.length === 0) return;
 
@@ -728,7 +1016,10 @@ export class ApplicationStateManager {
         const route = this.conduitRouter.route(
           this.worldPosition(deviceA),
           this.worldPosition(deviceB),
-          { cableAreaMm2: link.cableAreaMm2 }
+          {
+            cableAreaMm2: link.cableAreaMm2,
+            floorId: deviceA.floorId === deviceB.floorId ? deviceA.floorId : null,
+          }
         );
         this.conduitRouter.reserveRoute(link.id, route, link.cableAreaMm2);
         link.routePoints = route.routePoints;

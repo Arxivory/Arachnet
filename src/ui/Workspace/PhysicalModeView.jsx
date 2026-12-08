@@ -1,16 +1,22 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { FloorplanTransform, Physical2DRenderer } from "../../core/rendering-engine";
+import {
+  FloorplanTransform,
+  Physical2DRenderer,
+  projectFloorplanEdges,
+} from "../../core/rendering-engine";
 import DeviceNode from "./DeviceNode";
 import { readDeviceProfileId } from "./device-drag-data";
 import usePanInteraction from "./usePanInteraction";
 
 const PLAN_BOUNDS = { x: 0, y: 0, width: 1000, height: 600 };
 const EMPTY_PLACEMENTS = {};
+const EMPTY_IMPORTED_MODELS = [];
 
 export default function PhysicalModeView({
   floor,
   devices,
   links,
+  importedModels = EMPTY_IMPORTED_MODELS,
   placements = EMPTY_PLACEMENTS,
   crossFloorConnections = EMPTY_PLACEMENTS,
   selectedDeviceId,
@@ -30,6 +36,11 @@ export default function PhysicalModeView({
     { x: 0, y: 0, width: viewport.width, height: viewport.height },
     { preserveAspectRatio: false }
   ), [viewport]);
+  const floorplanLines = useMemo(() => projectFloorplanEdges(
+    importedModels
+      .filter((model) => model.floorId === floor.id)
+      .map((model) => model.object3D)
+  ), [floor.id, importedModels]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -66,14 +77,14 @@ export default function PhysicalModeView({
       canvas.width = Math.round(viewport.width * ratio);
       canvas.height = Math.round(viewport.height * ratio);
       new Physical2DRenderer(canvas).render(
-        { links, transform },
+        { links, transform, floorplanLines },
         { pixelRatio: ratio, renderDevices: false }
       );
       setRenderError("");
     } catch (error) {
       setRenderError(error.message);
     }
-  }, [links, transform, viewport]);
+  }, [floorplanLines, links, transform, viewport]);
 
   const positionedDevices = useMemo(() => devices.flatMap((device) => {
     const floorplanPosition = placements[device.id]?.floorplanPosition;
@@ -124,9 +135,9 @@ export default function PhysicalModeView({
           </svg>
         )}
         <canvas ref={canvasRef} className="render-canvas" aria-label={`${floor.label} physical network plan`} />
-        {floor.isBimImported && (
+        {floor.isBimImported && floorplanLines.length === 0 && (
           <p className="bim-floorplan-notice" role="status">
-            IFC floor-plan projection is not available yet. View the imported geometry in 3D.
+            No usable floor-plan geometry was found for this level.
           </p>
         )}
         {positionedDevices.map(({ device, x, y }) => (

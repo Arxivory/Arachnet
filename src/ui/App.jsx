@@ -8,7 +8,6 @@ import HierarchyPanel from "./HierarchyPanel";
 import PropertiesPanel from "./PropertiesPanel";
 import ConsoleSimulationLogs from "./logs/ConsoleSimulationLogs";
 import { VIEW_MODES, ViewController } from "../core/rendering-engine";
-import { DEMO_FLOORS } from "./Workspace/demo-data";
 import { ApplicationStateManager } from "./state/application-state-manager";
 import useApplicationState from "./state/useApplicationState";
 import { useViewState } from "./Workspace/useViewState";
@@ -21,11 +20,12 @@ function parseGlb(data) {
 }
 
 export default function App() {
-  const [stateManager] = useState(() => new ApplicationStateManager());
+  const [stateManager] = useState(() => new ApplicationStateManager({
+    floors: [],
+    seedDemoTopology: false,
+  }));
   const applicationState = useApplicationState(stateManager);
-  const [viewController] = useState(
-    () => new ViewController({ floorId: DEMO_FLOORS[0].id })
-  );
+  const [viewController] = useState(() => new ViewController());
   const viewState = useViewState(viewController);
   const visibleDevices = viewState.mode === "interactive"
     ? applicationState.devices
@@ -35,6 +35,7 @@ export default function App() {
   ) ?? null;
   const [interactionMode, setInteractionMode] = useState("select");
   const [importedModels, setImportedModels] = useState([]);
+  const [pathwayEditorActive, setPathwayEditorActive] = useState(false);
 
   async function importBim(file, { signal, onJobUpdate } = {}) {
     const result = await pythonServices.bimIngestion.uploadIfc(file, { signal, onJobUpdate });
@@ -88,6 +89,35 @@ export default function App() {
     };
   }
 
+  function openPathwayEditor() {
+    const floorId = viewState.floorId ?? applicationState.floors[0]?.id;
+    if (!floorId) return;
+    setPathwayEditorActive(true);
+    viewController.setMode(VIEW_MODES.CAD, { floorId });
+  }
+
+  function routeCables() {
+    const floorId = viewState.floorId;
+    if (!floorId) {
+      return {
+        needsPathways: true,
+        message: "Import a BIM file to add a floor before routing cables.",
+      };
+    }
+    const readiness = stateManager.getPathwayReadiness(floorId);
+    if (!readiness.available) {
+      openPathwayEditor();
+      return {
+        needsPathways: true,
+        message: readiness.uncalibratedPathwayCount > 0
+          ? "Extracted pathways have no verified capacity. Add a pathway with measured capacity before routing."
+          : "No pathway segments on this floor. Draw pathways in 3D before routing.",
+      };
+    }
+    setPathwayEditorActive(false);
+    return stateManager.routeCables({ floorId });
+  }
+
   return (
     <div className="app">
       <Topbar />
@@ -96,6 +126,10 @@ export default function App() {
         interactionMode={interactionMode}
         onInteractionModeChange={setInteractionMode}
         onImportBim={importBim}
+        onRouteCables={routeCables}
+        onDrawPathway={openPathwayEditor}
+        onClosePathwayEditor={() => setPathwayEditorActive(false)}
+        pathwayReadiness={stateManager.getPathwayReadiness(viewState.floorId)}
       />
       <div className="main-layout">
         <ObjectLibrary/>
@@ -107,6 +141,9 @@ export default function App() {
             devices={applicationState.devices}
             links={applicationState.links}
             importedModels={importedModels}
+            junctions={applicationState.junctions}
+            pathways={applicationState.pathways}
+            pathwayEditorActive={pathwayEditorActive}
             placements={applicationState.placements}
             selectedDeviceId={applicationState.selectedDeviceId}
             onSelectDevice={(deviceId) => stateManager.selectDevice(deviceId)}
@@ -115,7 +152,11 @@ export default function App() {
             onAddDevice={(profileId, floorId, placement) =>
               stateManager.addDeviceFromProfile(profileId, floorId, placement)}
             onConnectEthernet={(portAId, portBId, options) =>
-              stateManager.connectEthernet(portAId, portBId, options)}
+              stateManager.connectEthernet(portAId, portBId, {
+                ...options,
+                autoRoute: false,
+              })}
+            onAddManualPathway={(pathway) => stateManager.addManualPathway(pathway)}
             onDisconnectEthernet={(linkId) => stateManager.disconnectEthernet(linkId)}
             onSetLinkStatus={(linkId, status) =>
               stateManager.setEthernetLinkStatus(linkId, status)}

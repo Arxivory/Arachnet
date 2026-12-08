@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import * as THREE from "three";
 import { Cad3DRenderer } from "../../core/rendering-engine";
-import { createDemoFloorModel } from "./demo-data";
+import { createDemoFloorModel, createSpatialPathwayModel } from "./demo-data";
 
 function disposeObject(object) {
   object?.traverse((child) => {
@@ -33,12 +34,19 @@ export default function CadModeView({
   devices,
   links = [],
   importedModels = [],
+  junctions = [],
+  pathways = [],
+  pathwayEditorActive = false,
+  onAddManualPathway,
+  onClosePathwayEditor,
 }) {
   const canvasRef = useRef(null);
   const rendererRef = useRef(null);
   const currentFloorId = useRef(null);
   const cameraByFloor = useRef(new Map());
   const modelRef = useRef(null);
+  const pathwayModelRef = useRef(null);
+  const previewRef = useRef(null);
   const devicesRef = useRef(devices);
   const linksRef = useRef(links);
   const floorsRef = useRef(floors);
@@ -48,6 +56,13 @@ export default function CadModeView({
   floorsRef.current = floors;
   importedModelsRef.current = importedModels;
   const [renderError, setRenderError] = useState("");
+  const [pathwayType, setPathwayType] = useState("metal-tray");
+  const [capacityMm2, setCapacityMm2] = useState("");
+  const [drawElevation, setDrawElevation] = useState(
+    Math.max(floor.zMin, floor.zMax - 0.3)
+  );
+  const [draftPoints, setDraftPoints] = useState([]);
+  const [editorError, setEditorError] = useState("");
   const deviceGeometryKey = useMemo(() => JSON.stringify(devices.map((device) => ({
     id: device.id,
     kind: device.kind,
@@ -64,6 +79,12 @@ export default function CadModeView({
   ), [importedModels]);
 
   useEffect(() => {
+    if (draftPoints.length === 0) {
+      setDrawElevation(Math.max(floor.zMin, floor.zMax - 0.3));
+    }
+  }, [floor.id, floor.zMin, floor.zMax, draftPoints.length]);
+
+  useEffect(() => {
     try {
       rendererRef.current = new Cad3DRenderer(canvasRef.current);
       setRenderError("");
@@ -73,6 +94,8 @@ export default function CadModeView({
 
     return () => {
       disposeObject(modelRef.current);
+      disposeObject(pathwayModelRef.current);
+      disposeObject(previewRef.current);
       rendererRef.current?.dispose();
       rendererRef.current = null;
     };
@@ -87,6 +110,7 @@ export default function CadModeView({
     }
 
     const previousModel = modelRef.current;
+    const previousPathwayModel = pathwayModelRef.current;
     const model = createDemoFloorModel(
       floor.id,
       devicesRef.current,
@@ -96,36 +120,178 @@ export default function CadModeView({
     const importedFloorModels = importedModelsRef.current
       .filter((item) => item.floorId === floor.id)
       .map((item) => ({ floorId: floor.id, object3D: item.object3D.clone(true) }));
+    const pathwayModel = createSpatialPathwayModel(junctions, pathways, floor);
     renderer.setFloor(
       floor.id,
-      [...importedFloorModels, { floorId: floor.id, object3D: model }],
+      [...importedFloorModels, { floorId: floor.id, object3D: model }, {
+        floorId: floor.id,
+        object3D: pathwayModel,
+      }],
       { frame: false }
     );
     const savedCamera = cameraByFloor.current.get(floor.id);
     if (savedCamera) restoreCamera(renderer, savedCamera);
     else renderer.frameFloor();
     modelRef.current = model;
+    pathwayModelRef.current = pathwayModel;
     currentFloorId.current = floor.id;
     disposeObject(previousModel);
+    disposeObject(previousPathwayModel);
     setRenderError("");
   }, [
     deviceGeometryKey,
-    floor.id,
-    floor.label,
-    floor.zMin,
-    floor.zMax,
+    floor,
     importedGeometryKey,
+    junctions,
     linkGeometryKey,
+    pathways,
   ]);
 
+  useEffect(() => {
+    const renderer = rendererRef.current;
+    if (!renderer) return undefined;
+    renderer.controls.enabled = !pathwayEditorActive;
+    return () => {
+      renderer.controls.enabled = true;
+    };
+  }, [pathwayEditorActive]);
+
+  useEffect(() => {
+    const renderer = rendererRef.current;
+    if (!renderer) return undefined;
+    disposeObject(previewRef.current);
+    previewRef.current = null;
+    if (draftPoints.length > 0) {
+      const preview = new THREE.Group();
+      const positions = draftPoints.map((point) => new THREE.Vector3(...point));
+      if (positions.length > 1) {
+        const line = new THREE.Line(
+          new THREE.BufferGeometry().setFromPoints(positions),
+          new THREE.LineBasicMaterial({ color: 0xf97316 })
+        );
+        preview.add(line);
+      }
+      for (const point of positions) {
+        const marker = new THREE.Mesh(
+          new THREE.SphereGeometry(0.09, 8, 6),
+          new THREE.MeshBasicMaterial({ color: 0xf97316 })
+        );
+        marker.position.copy(point);
+        preview.add(marker);
+      }
+      renderer.scene.add(preview);
+      previewRef.current = preview;
+      renderer.render();
+    }
+    return () => {
+      if (previewRef.current) {
+        renderer.scene.remove(previewRef.current);
+        disposeObject(previewRef.current);
+        previewRef.current = null;
+        renderer.render();
+      }
+    };
+  }, [draftPoints]);
+
+  function addDraftPoint(event) {
+    if (!pathwayEditorActive) return;
+    const canvas = canvasRef.current;
+    const renderer = rendererRef.current;
+    if (!canvas || !renderer) return;
+    const bounds = canvas.getBoundingClientRect();
+    const pointer = new THREE.Vector2(
+      ((event.clientX - bounds.left) / bounds.width) * 2 - 1,
+      -((event.clientY - bounds.top) / bounds.height) * 2 + 1
+    );
+    const raycaster = new THREE.Raycaster();
+    raycaster.setFromCamera(pointer, renderer.camera);
+    const workplane = new THREE.Plane(new THREE.Vector3(0, 0, 1), -drawElevation);
+    const position = raycaster.ray.intersectPlane(workplane, new THREE.Vector3());
+    if (!position) {
+      setEditorError("Could not place a junction on that view plane.");
+      return;
+    }
+    setDraftPoints((current) => [...current, position.toArray()]);
+    setEditorError("");
+  }
+
+  function finishPathway() {
+    try {
+      onAddManualPathway?.({
+        floorId: floor.id,
+        points: draftPoints,
+        conduitType: pathwayType,
+        capacityMm2: Number(capacityMm2),
+        maxFillRatio: 0.4,
+      });
+      setDraftPoints([]);
+      setEditorError("");
+    } catch (error) {
+      setEditorError(error.message);
+    }
+  }
+
   return (
-    <div className="render-surface cad-surface">
+    <div className={`render-surface cad-surface${pathwayEditorActive ? " pathway-editing" : ""}`}>
       <canvas
         ref={canvasRef}
         className="render-canvas cad-orbit-canvas"
         aria-label={`${floor.label} 3D CAD view`}
         title="Drag to orbit · Scroll to zoom · Right-drag to pan"
+        onClick={addDraftPoint}
       />
+      {pathwayEditorActive && (
+        <section className="pathway-editor" aria-label="Manual pathway editor">
+          <strong>Draw 3D cable pathway</strong>
+          <label>
+            Pathway type
+            <select value={pathwayType} onChange={(event) => setPathwayType(event.target.value)}>
+              <option value="pvc-conduit">PVC conduit</option>
+              <option value="metal-conduit">Metal conduit</option>
+              <option value="metal-tray">Cable tray</option>
+              <option value="ladder-rack">Ladder rack</option>
+              <option value="riser">Vertical riser</option>
+            </select>
+          </label>
+          <label>
+            Verified internal area (mm²)
+            <input
+              type="number"
+              min="1"
+              step="1"
+              value={capacityMm2}
+              onChange={(event) => setCapacityMm2(event.target.value)}
+              placeholder="Measure / enter capacity"
+            />
+          </label>
+          <label>
+            Junction elevation (m)
+            <input
+              type="number"
+              step="0.05"
+              value={drawElevation}
+              onChange={(event) => setDrawElevation(Number(event.target.value))}
+            />
+          </label>
+          <p>Click the 3D view to add junctions. Change elevation between clicks for risers.</p>
+          <div className="pathway-editor-actions">
+            <button type="button" onClick={() => setDraftPoints((points) => points.slice(0, -1))}>
+              Undo point
+            </button>
+            <button type="button" onClick={finishPathway} disabled={draftPoints.length < 2}>
+              Save pathway
+            </button>
+            <button type="button" onClick={() => setDraftPoints([])}>
+              Clear
+            </button>
+            <button type="button" onClick={onClosePathwayEditor}>
+              Done
+            </button>
+          </div>
+          <span>{draftPoints.length} junctions · 40% maximum pathway fill</span>
+          {editorError && <p className="pathway-editor-error" role="alert">{editorError}</p>}
+        </section>
+      )}
       {renderError && <p className="render-error" role="status">3D view unavailable: {renderError}</p>}
     </div>
   );

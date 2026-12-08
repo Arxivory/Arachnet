@@ -34,6 +34,16 @@ function renderWorkspace() {
 }
 
 describe("rendering workspace UI", () => {
+  test("shows a clean empty state when no BIM floors are loaded", () => {
+    const controller = new ViewController();
+    render(<Workspace viewController={controller} floors={[]} />);
+
+    expect(screen.getByText("No building loaded")).toBeInTheDocument();
+    expect(screen.getByText(/Import a BIM file to add floors/)).toBeInTheDocument();
+    expect(screen.queryByRole("navigation", { name: "Floor navigator" })).not.toBeInTheDocument();
+    expect(screen.queryByText("Logical topology canvas")).not.toBeInTheDocument();
+  });
+
   test("keeps the active renderer full-bleed with only compact floating floor controls", () => {
     renderWorkspace();
     const workspace = screen.getByRole("main", { name: "logical workspace" });

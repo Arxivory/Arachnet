@@ -120,6 +120,90 @@ html,
   animation: bim-import-spin 1s linear infinite;
 }
 
+.pathway-editor {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  z-index: 4;
+  display: flex;
+  width: min(290px, calc(100% - 28px));
+  flex-direction: column;
+  gap: 9px;
+  padding: 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 7px;
+  background: #ffffffed;
+  box-shadow: 0 8px 24px #0f172a24;
+  color: #1e293b;
+  font-size: 11px;
+}
+
+.pathway-editor > label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: #475569;
+  font-weight: 600;
+}
+
+.pathway-editor input,
+.pathway-editor select {
+  min-width: 0;
+  height: 30px;
+  padding: 4px 7px;
+  border: 1px solid #cbd5e1;
+  border-radius: 4px;
+  background: #fff;
+  color: #1e293b;
+  font: inherit;
+}
+
+.pathway-editor > p {
+  margin: 0;
+  color: #64748b;
+  line-height: 1.4;
+}
+
+.pathway-editor-actions {
+  display: flex;
+  gap: 5px;
+}
+
+.pathway-editor-actions button {
+  min-height: 28px;
+  padding: 4px 7px;
+  border: 1px solid #cbd5e1;
+  border-radius: 4px;
+  background: #f8fafc;
+  color: #334155;
+  cursor: pointer;
+  font: inherit;
+}
+
+.pathway-editor-actions button:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.pathway-editor-actions button:nth-child(2) {
+  border-color: #1d4ed8;
+  background: #2563eb;
+  color: #fff;
+}
+
+.pathway-editor > span {
+  color: #64748b;
+  font-size: 10px;
+}
+
+.pathway-editor .pathway-editor-error {
+  color: #b91c1c;
+}
+
+.cad-surface.pathway-editing .cad-orbit-canvas {
+  cursor: crosshair;
+}
+
 .bim-floorplan-notice {
   position: absolute;
   top: 12px;
@@ -556,6 +640,28 @@ html,
   min-height: 0;
   overflow: hidden;
   padding: 18px 22px 22px;
+}
+
+.workspace-empty-state {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 24px;
+  color: #64748b;
+  text-align: center;
+}
+
+.workspace-empty-state strong {
+  color: #334155;
+  font-size: 15px;
+}
+
+.workspace-empty-state span {
+  max-width: 420px;
+  font-size: 12px;
 }
 
 .viewport-heading {

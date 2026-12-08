@@ -29,21 +29,26 @@ export default function Workspace({
   onSetLinkStatus,
   floors = DEMO_FLOORS,
   importedModels = [],
+  junctions = [],
+  pathways = [],
+  pathwayEditorActive = false,
+  onAddManualPathway,
+  onClosePathwayEditor,
 }) {
   const viewState = useViewState(viewController);
   const [crossFloorDeviceId, setCrossFloorDeviceId] = useState(null);
-  const floor = floors.find(({ id }) => id === viewState.floorId) ?? floors[0];
+  const floor = floors.find(({ id }) => id === viewState.floorId) ?? floors[0] ?? null;
   const floorDevices = useMemo(
-    () => devices.filter((device) => device.floorId === floor.id),
-    [devices, floor.id]
+    () => devices.filter((device) => device.floorId === floor?.id),
+    [devices, floor?.id]
   );
   const floorLinks = useMemo(
     () => links.filter((link) =>
-      link.floorId === floor.id ||
-      link.endpointA?.floorId === floor.id ||
-      link.endpointB?.floorId === floor.id
+      link.floorId === floor?.id ||
+      link.endpointA?.floorId === floor?.id ||
+      link.endpointB?.floorId === floor?.id
     ),
-    [floor.id, links]
+    [floor?.id, links]
   );
   const crossFloorConnections = useMemo(() => {
     const connections = {};
@@ -53,7 +58,7 @@ export default function Workspace({
       if (!endpointA || !endpointB || endpointA.floorId === endpointB.floorId) continue;
 
       for (const [local, remote] of [[endpointA, endpointB], [endpointB, endpointA]]) {
-        if (local.floorId !== floor.id) continue;
+        if (local.floorId !== floor?.id) continue;
         const remoteFloor = floors.find(({ id }) => id === remote.floorId);
         if (!remoteFloor) continue;
         connections[local.deviceId] ??= [];
@@ -69,7 +74,7 @@ export default function Workspace({
       }
     }
     return connections;
-  }, [floor.id, floors, links]);
+  }, [floor?.id, floors, links]);
   const crossFloorDevice = devices.find(({ id }) => id === crossFloorDeviceId);
   const selectedCrossFloorConnections = crossFloorConnections[crossFloorDeviceId] ?? [];
 
@@ -82,64 +87,81 @@ export default function Workspace({
   return (
     <main className="workspace" aria-label={`${viewState.mode} workspace`}>
       <section className="workspace-viewport" aria-live="polite">
-        <div className="workspace-mode-container" hidden={viewState.mode !== VIEW_MODES.LOGICAL}>
-          <LogicalModeView
-            devices={floorDevices}
-            allDevices={devices}
-            links={floorLinks}
-            placements={placements}
-            crossFloorConnections={crossFloorConnections}
-            selectedDeviceId={selectedDeviceId}
-            interactionMode={interactionMode}
-            onSelectDevice={onSelectDevice}
-            onMoveDevice={onMoveDevice}
-            onAddDevice={(profileId, placement) => onAddDevice(profileId, floor.id, placement)}
-            onConnectEthernet={onConnectEthernet}
-            onShowCrossFloorConnections={setCrossFloorDeviceId}
-          />
-        </div>
-        <div className="workspace-mode-container" hidden={viewState.mode !== VIEW_MODES.PHYSICAL}>
-          <PhysicalModeView
-            floor={floor}
-            devices={floorDevices}
-            links={floorLinks}
-            placements={placements}
-            crossFloorConnections={crossFloorConnections}
-            selectedDeviceId={selectedDeviceId}
-            interactionMode={interactionMode}
-            onSelectDevice={onSelectDevice}
-            onMoveDevice={onMoveDevice}
-            onAddDevice={(profileId, placement) => onAddDevice(profileId, floor.id, placement)}
-            onShowCrossFloorConnections={setCrossFloorDeviceId}
-          />
-        </div>
-        <div className="workspace-mode-container" hidden={viewState.mode !== VIEW_MODES.CAD}>
-          <CadModeView
-            floor={floor}
-            devices={floorDevices}
-            links={links}
-            floors={floors}
-            importedModels={importedModels}
-            active={viewState.mode === VIEW_MODES.CAD}
-          />
-        </div>
-        <div className="workspace-mode-container" hidden={viewState.mode !== VIEW_MODES.INTERACTIVE}>
-          <InteractiveModeView
-            devices={devices}
-            links={links}
-            floors={floors}
-            importedModels={importedModels}
-            active={viewState.mode === VIEW_MODES.INTERACTIVE}
-          />
-        </div>
-        {viewState.floorBased && (
+        {!floor ? (
+          <div className="workspace-empty-state" role="status">
+            <strong>No building loaded</strong>
+            <span>Import a BIM file to add floors and start placing network devices.</span>
+          </div>
+        ) : (
+          <>
+            <div className="workspace-mode-container" hidden={viewState.mode !== VIEW_MODES.LOGICAL}>
+              <LogicalModeView
+                devices={floorDevices}
+                allDevices={devices}
+                links={floorLinks}
+                placements={placements}
+                crossFloorConnections={crossFloorConnections}
+                selectedDeviceId={selectedDeviceId}
+                interactionMode={interactionMode}
+                onSelectDevice={onSelectDevice}
+                onMoveDevice={onMoveDevice}
+                onAddDevice={(profileId, placement) => onAddDevice(profileId, floor.id, placement)}
+                onConnectEthernet={onConnectEthernet}
+                onShowCrossFloorConnections={setCrossFloorDeviceId}
+              />
+            </div>
+            <div className="workspace-mode-container" hidden={viewState.mode !== VIEW_MODES.PHYSICAL}>
+              <PhysicalModeView
+                floor={floor}
+                devices={floorDevices}
+                links={floorLinks}
+                importedModels={importedModels}
+                placements={placements}
+                crossFloorConnections={crossFloorConnections}
+                selectedDeviceId={selectedDeviceId}
+                interactionMode={interactionMode}
+                onSelectDevice={onSelectDevice}
+                onMoveDevice={onMoveDevice}
+                onAddDevice={(profileId, placement) => onAddDevice(profileId, floor.id, placement)}
+                onShowCrossFloorConnections={setCrossFloorDeviceId}
+              />
+            </div>
+            <div className="workspace-mode-container" hidden={viewState.mode !== VIEW_MODES.CAD}>
+              <CadModeView
+                floor={floor}
+                devices={floorDevices}
+                links={links}
+                floors={floors}
+                importedModels={importedModels}
+                junctions={junctions}
+                pathways={pathways}
+                pathwayEditorActive={pathwayEditorActive}
+                onAddManualPathway={onAddManualPathway}
+                onClosePathwayEditor={onClosePathwayEditor}
+                active={viewState.mode === VIEW_MODES.CAD}
+              />
+            </div>
+            <div className="workspace-mode-container" hidden={viewState.mode !== VIEW_MODES.INTERACTIVE}>
+              <InteractiveModeView
+                devices={devices}
+                links={links}
+                floors={floors}
+                importedModels={importedModels}
+                junctions={junctions}
+                pathways={pathways}
+                active={viewState.mode === VIEW_MODES.INTERACTIVE}
+              />
+            </div>
+          </>
+        )}
+        {viewState.floorBased && floor && (
           <ConnectionsPanel
             links={floorLinks}
             onDisconnect={onDisconnectEthernet}
             onSetLinkStatus={onSetLinkStatus}
           />
         )}
-        {viewState.floorBased && crossFloorDevice && selectedCrossFloorConnections.length > 0 && (
+        {viewState.floorBased && floor && crossFloorDevice && selectedCrossFloorConnections.length > 0 && (
           <div className="cross-floor-dialog-backdrop">
             <section
               className="cross-floor-dialog"
@@ -178,7 +200,7 @@ export default function Workspace({
           </div>
         )}
       </section>
-      {viewState.floorBased && (
+      {viewState.floorBased && floor && (
         <FloorNavigator
           floors={floors}
           activeFloorId={floor.id}

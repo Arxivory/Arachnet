@@ -1,6 +1,21 @@
 import { ApplicationStateManager } from "./application-state-manager";
 
 describe("ApplicationStateManager", () => {
+  test("supports a fresh workspace with no preloaded floors or network topology", () => {
+    const state = new ApplicationStateManager({ floors: [], seedDemoTopology: false });
+    const snapshot = state.getSnapshot();
+
+    expect(snapshot.floors).toEqual([]);
+    expect(snapshot.devices).toEqual([]);
+    expect(snapshot.links).toEqual([]);
+    expect(snapshot.junctions).toEqual([]);
+    expect(snapshot.pathwayReadiness).toMatchObject({
+      pathwayCount: 0,
+      routeablePathwayCount: 0,
+      available: false,
+    });
+  });
+
   test("stores imported BIM floors and maps graph nodes to application floor ids", () => {
     const state = new ApplicationStateManager({ seedDemoTopology: false });
 
@@ -41,7 +56,7 @@ describe("ApplicationStateManager", () => {
     });
   });
 
-  test("does not route imported-floor cables through the demo conduit network", () => {
+  test("leaves a cable un-routed when its imported floor has no extracted pathways", () => {
     const state = new ApplicationStateManager({ seedDemoTopology: false });
     state.addBimImport({
       id: "import-1",
@@ -58,11 +73,76 @@ describe("ApplicationStateManager", () => {
     const first = state.addDeviceFromProfile("generic-desktop-pc", "bim-import-1-floor-guid");
     const second = state.addDeviceFromProfile("generic-desktop-pc", "bim-import-1-floor-guid");
 
-    expect(() => state.connectEthernet(
+    const link = state.connectEthernet(
       [...first.ports.values()][0].id,
-      [...second.ports.values()][0].id
-    )).toThrow(/imported BIM floors/);
-    expect(state.getSnapshot().links).toHaveLength(0);
+      [...second.ports.values()][0].id,
+      { autoRoute: false }
+    );
+    expect(link.routingAlgorithm).toBeNull();
+    expect(state.getPathwayReadiness("bim-import-1-floor-guid")).toMatchObject({
+      pathwayCount: 0,
+      routeablePathwayCount: 0,
+      available: false,
+    });
+    expect(() => state.routeCables({ floorId: "bim-import-1-floor-guid" }))
+      .toThrow(/No pathway segments/);
+  });
+
+  test("draws a measured manual pathway and routes pending cables along it", () => {
+    const state = new ApplicationStateManager({ seedDemoTopology: false });
+    state.addBimImport({
+      id: "import-1",
+      sourceFilename: "building.ifc",
+      floors: [{
+        id: "bim-import-1-floor-guid",
+        sourceFloorId: "floor-guid",
+        label: "Level 1",
+        zMin: 0,
+        zMax: 3.2,
+      }],
+      graph: { nodes: [], edges: [] },
+    });
+    const first = state.addDeviceFromProfile("generic-desktop-pc", "bim-import-1-floor-guid");
+    const second = state.addDeviceFromProfile("generic-desktop-pc", "bim-import-1-floor-guid");
+    const link = state.connectEthernet(
+      [...first.ports.values()][0].id,
+      [...second.ports.values()][0].id,
+      { autoRoute: false }
+    );
+
+    state.addManualPathway({
+      floorId: "bim-import-1-floor-guid",
+      points: [[3, 3, 0.5], [5, 3, 0.5], [7, 3, 0.5]],
+      conduitType: "metal-tray",
+      capacityMm2: 1000,
+    });
+    expect([...state.conduitRouter.junctions.values()].filter(
+      ({ floorId }) => floorId === "bim-import-1-floor-guid"
+    )).toHaveLength(3);
+    const result = state.routeCables({ floorId: "bim-import-1-floor-guid" });
+
+    expect(result).toMatchObject({ routedCount: 1, overLengthCount: 0 });
+    expect(link.routingAlgorithm).toBe("astar-3d");
+    expect(link.conduitSegmentIds).toHaveLength(2);
+    expect(state.getSnapshot().manualPathways).toHaveLength(1);
+    expect(state.getSnapshot().pathwayReadiness).toMatchObject({ available: true });
+  });
+
+  test("requires measured area and enforces the pathway fill ceiling", () => {
+    const state = new ApplicationStateManager({ seedDemoTopology: false });
+    expect(() => state.addManualPathway({
+      floorId: "floor-1",
+      points: [[1, 1, 2.9], [2, 1, 2.9]],
+      conduitType: "pvc-conduit",
+      capacityMm2: 0,
+    })).toThrow(/verified internal cross-sectional area/);
+    expect(() => state.addManualPathway({
+      floorId: "floor-1",
+      points: [[1, 1, 2.9], [2, 1, 2.9]],
+      conduitType: "pvc-conduit",
+      capacityMm2: 100,
+      maxFillRatio: 0.41,
+    })).toThrow(/40% design ceiling/);
   });
 
   test("seeds the workspace with real networking devices and links", () => {

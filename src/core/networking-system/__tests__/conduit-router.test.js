@@ -15,9 +15,9 @@ function createRouter() {
         endJunctionId: "b",
         capacityMm2: 100,
       },
-      { id: "north-a", startJunctionId: "a", endJunctionId: "c" },
-      { id: "north", startJunctionId: "c", endJunctionId: "d" },
-      { id: "north-b", startJunctionId: "d", endJunctionId: "b" },
+      { id: "north-a", startJunctionId: "a", endJunctionId: "c", capacityMm2: 100 },
+      { id: "north", startJunctionId: "c", endJunctionId: "d", capacityMm2: 100 },
+      { id: "north-b", startJunctionId: "d", endJunctionId: "b", capacityMm2: 100 },
     ],
   });
 }
@@ -34,6 +34,7 @@ describe("3D conduit routing", () => {
         startJunctionId: "low",
         endJunctionId: "high",
         conduitType: "riser",
+        capacityMm2: 1000,
       }],
     });
 
@@ -76,5 +77,25 @@ describe("3D conduit routing", () => {
       }],
     })).toThrow(/at most 40%/);
     expect(() => createRouter().route([0, 0], [2, 0, 0])).toThrow(/coordinate in meters/);
+  });
+
+  test("does not invent capacity for extracted pathways with unknown size", () => {
+    const router = new ConduitRouter({
+      junctions: [
+        { id: "a", position: [0, 0, 0] },
+        { id: "b", position: [1, 0, 0] },
+      ],
+      segments: [{
+        id: "unmeasured",
+        startJunctionId: "a",
+        endJunctionId: "b",
+        capacityMm2: null,
+      }],
+    });
+
+    expect(() => router.route([0, 0, 0], [1, 0, 0], { cableAreaMm2: 10 }))
+      .toThrow(/No conduit route is available/);
+    expect(() => router.getSegmentFillRatio("unmeasured"))
+      .toThrow(/no verified cross-sectional capacity/);
   });
 });

@@ -21,6 +21,7 @@ SIMPLIFY_FACE_THRESHOLD = 2_000
 SIMPLIFY_FACE_RATIO = 0.5
 PATHWAY_TYPES = ("IfcCableCarrierSegment",)
 FITTING_TYPES = ("IfcCableCarrierFitting",)
+ARCHITECTURAL_MESH_COLOR = np.array([205, 213, 224, 255], dtype=np.uint8)
 
 
 @dataclass
@@ -224,7 +225,12 @@ def ingest_ifc(source_path: Path, output_dir: Path) -> PipelineResult:
         )
         scene = trimesh.Scene()
         for guid, mesh in floor_meshes:
-            scene.add_geometry(_simplify_mesh(mesh, guid), geom_name=guid, node_name=guid)
+            render_mesh = _simplify_mesh(mesh, guid)
+            render_mesh.visual.vertex_colors = np.tile(
+                ARCHITECTURAL_MESH_COLOR,
+                (len(render_mesh.vertices), 1),
+            )
+            scene.add_geometry(render_mesh, geom_name=guid, node_name=guid)
         destination = output_dir / filename
         try:
             destination.write_bytes(_scene_bytes(scene))
@@ -244,6 +250,15 @@ def ingest_ifc(source_path: Path, output_dir: Path) -> PipelineResult:
         fitting_geometries,
         snap_tolerance_m=SNAP_TOLERANCE_M,
     )
+    if graph.edges and any(edge.capacity_mm2 is None for edge in graph.edges):
+        graph.diagnostics.append(Diagnostic(
+            severity="warning",
+            code="pathway_capacity_unavailable",
+            message=(
+                "Cable pathways were extracted, but verified cross-sectional capacity is absent. "
+                "Automated cable routing requires measured capacity; the service will not infer it."
+            ),
+        ))
     diagnostics.extend(graph.diagnostics)
     if not floors:
         diagnostics.append(Diagnostic(
@@ -290,6 +305,8 @@ def ingest_ifc(source_path: Path, output_dir: Path) -> PipelineResult:
             "schema_version": graph.schema_version,
             "node_count": len(graph.nodes),
             "edge_count": len(graph.edges),
+            "routeable_edge_count": sum(edge.capacity_mm2 is not None for edge in graph.edges),
+            "uncalibrated_edge_count": sum(edge.capacity_mm2 is None for edge in graph.edges),
         },
         "artifacts": artifacts,
         "diagnostics": [item.model_dump(mode="json") for item in diagnostics],
@@ -314,6 +331,12 @@ def ingest_ifc(source_path: Path, output_dir: Path) -> PipelineResult:
             "pathway_count": len(pathway_geometries),
             "junction_count": len(graph.nodes),
             "conduit_edge_count": len(graph.edges),
+            "routeable_conduit_edge_count": sum(
+                edge.capacity_mm2 is not None for edge in graph.edges
+            ),
+            "uncalibrated_conduit_edge_count": sum(
+                edge.capacity_mm2 is None for edge in graph.edges
+            ),
             "source_sha256": manifest["source"]["sha256"],
             "length_unit": "m",
             "graph_schema_version": graph.schema_version,

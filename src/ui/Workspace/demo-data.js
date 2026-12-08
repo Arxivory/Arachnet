@@ -175,6 +175,55 @@ function addFloorCableRoutes(group, floor, links) {
   }
 }
 
+const PATHWAY_COLORS = {
+  "pvc-conduit": 0x2563eb,
+  "metal-conduit": 0x475569,
+  "metal-tray": 0x0f766e,
+  "ladder-rack": 0x7c3aed,
+  riser: 0xea580c,
+  conduit: 0x64748b,
+};
+
+export function createSpatialPathwayModel(junctions = [], pathways = [], floor) {
+  const group = new THREE.Group();
+  group.name = `${floor.label} cable pathways`;
+  const visibleJunctionIds = new Set();
+  for (const pathway of pathways) {
+    if (pathway.floorId && pathway.floorId !== floor.id && pathway.conduitType !== "riser") continue;
+    const clipped = clippedSegment(pathway.start, pathway.end, floor.zMin, floor.zMax);
+    if (!clipped || Math.hypot(
+      clipped[1][0] - clipped[0][0],
+      clipped[1][1] - clipped[0][1],
+      clipped[1][2] - clipped[0][2]
+    ) < 1e-6) continue;
+    const geometry = new THREE.BufferGeometry().setFromPoints(
+      clipped.map((point) => new THREE.Vector3(...point))
+    );
+    const material = new THREE.LineBasicMaterial({
+      color: PATHWAY_COLORS[pathway.conduitType] ?? PATHWAY_COLORS.conduit,
+    });
+    const line = new THREE.Line(geometry, material);
+    line.name = `pathway:${pathway.id}`;
+    group.add(line);
+    visibleJunctionIds.add(pathway.startJunctionId);
+    visibleJunctionIds.add(pathway.endJunctionId);
+  }
+
+  for (const junction of junctions) {
+    if (!visibleJunctionIds.has(junction.id)) continue;
+    if (junction.floorId && junction.floorId !== floor.id &&
+      (junction.position[2] < floor.zMin || junction.position[2] > floor.zMax)) continue;
+    const material = new THREE.MeshBasicMaterial({
+      color: junction.kind === "riser-drop" ? PATHWAY_COLORS.riser : 0x0f172a,
+    });
+    const marker = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 6), material);
+    marker.position.set(...junction.position);
+    marker.name = `junction:${junction.id}`;
+    group.add(marker);
+  }
+  return group;
+}
+
 export function createDemoLinkModel(links = []) {
   const group = new THREE.Group();
   group.name = "network cable routes";

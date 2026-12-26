@@ -298,9 +298,106 @@ describe("ApplicationStateManager", () => {
       logicalPosition: [120, 240],
     });
     expect(device.name).toBe("North Wing Router");
-    expect(device.transform.position).toEqual([3, 3, 5.2]);
+    expect(device.transform.position).toEqual([8, 6.2, 5.2]);
     expect(state.getSnapshot().selectedDeviceId).toBe(device.id);
     expect(listener).toHaveBeenCalledTimes(4);
+  });
+
+  test("synchronizes Physical placements and 3D transforms without changing Logical placement", () => {
+    const state = new ApplicationStateManager({ seedDemoTopology: false });
+    const device = state.addDeviceFromProfile("isr-4331", "floor-1", {
+      floorplanPosition: [500, 250],
+      logicalPosition: [120, 240],
+    });
+
+    expect(device.transform.position).toEqual([10, 5, 0.4]);
+    state.setDeviceTransform(device.id, {
+      position: [12, 7, 2.4],
+      rotation: [0.1, 0.2, 0.3],
+      scale: [1, 1.2, 0.8],
+    });
+
+    expect(device.transform).toEqual({
+      position: [12, 7, 2.4],
+      rotation: [0.1, 0.2, 0.3],
+      scale: [1, 1.2, 0.8],
+    });
+    expect(state.getSnapshot().placements[device.id]).toEqual({
+      floorplanPosition: [600, 350],
+      logicalPosition: [120, 240],
+    });
+
+    state.moveDeviceInView(device.id, "floorplan-2d", [725, 425]);
+    expect(device.transform.position).toEqual([14.5, 8.5, 2.4]);
+    expect(state.getSnapshot().placements[device.id]).toEqual({
+      floorplanPosition: [725, 425],
+      logicalPosition: [120, 240],
+    });
+  });
+
+  test("rejects non-positive device scales", () => {
+    const state = new ApplicationStateManager({ seedDemoTopology: false });
+    const device = state.addDeviceFromProfile("isr-4331", "floor-1");
+
+    expect(() => state.setDeviceTransform(device.id, {
+      position: device.transform.position,
+      rotation: device.transform.rotation,
+      scale: [1, 0, 1],
+    })).toThrow(/Scale must be three finite positive numbers/);
+  });
+
+  test("keeps Physical placement edits when the previous cable route becomes unavailable", () => {
+    const state = new ApplicationStateManager({ seedDemoTopology: false });
+    state.addBimImport({
+      id: "route-import",
+      sourceFilename: "routes.ifc",
+      floors: [{
+        id: "route-floor",
+        sourceFloorId: "route-floor-source",
+        label: "Route floor",
+        zMin: 0,
+        zMax: 3.2,
+      }],
+      graph: { nodes: [], edges: [] },
+    });
+    state.addManualPathway({
+      floorId: "route-floor",
+      points: [[2, 2, 0.4], [4, 2, 0.4]],
+      conduitType: "metal-tray",
+      capacityMm2: 1000,
+    });
+    state.addManualPathway({
+      floorId: "route-floor",
+      points: [[10, 2, 0.4], [12, 2, 0.4]],
+      conduitType: "metal-tray",
+      capacityMm2: 1000,
+    });
+    const first = state.addDeviceFromProfile("generic-desktop-pc", "route-floor", {
+      floorplanPosition: [150, 100],
+    });
+    const second = state.addDeviceFromProfile("generic-desktop-pc", "route-floor", {
+      floorplanPosition: [200, 100],
+    });
+    const link = state.connectEthernet(
+      [...first.ports.values()][0].id,
+      [...second.ports.values()][0].id
+    );
+    const previouslyUsedSegments = [...link.conduitSegmentIds];
+
+    const result = state.moveDeviceInView(first.id, "floorplan-2d", [500, 100]);
+
+    expect(first.transform.position).toEqual([10, 2, 0.4]);
+    expect(state.getSnapshot().placements[first.id].floorplanPosition).toEqual([500, 100]);
+    expect(link).toMatchObject({
+      routingAlgorithm: null,
+      routePoints: [],
+      junctionIds: [],
+      conduitSegmentIds: [],
+    });
+    expect(previouslyUsedSegments.every((id) =>
+      state.conduitRouter.getSegmentFillRatio(id) === 0
+    )).toBe(true);
+    expect(result.routingWarning).toMatch(/placement was saved.*route.*could not be maintained/i);
   });
 
   test("connects actual ports and interfaces, computes separate 2D and routed 3D lengths, and releases reservations", () => {

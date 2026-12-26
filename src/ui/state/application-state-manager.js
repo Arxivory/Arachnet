@@ -99,6 +99,22 @@ function validateViewPosition(position, field) {
   return [...position];
 }
 
+function validateTransformVector(value, field, { positive = false } = {}) {
+  if (!Array.isArray(value) || value.length !== 3 ||
+    value.some((part) => !Number.isFinite(part) || (positive && part <= 0))) {
+    throw new TypeError(`${field} must be three finite${positive ? " positive" : ""} numbers.`);
+  }
+  return [...value];
+}
+
+function isUnavailableConduitRoute(error) {
+  return error instanceof Error && (
+    error.message.includes("No conduit route is available") ||
+    error.message.includes("No structural junctions are available") ||
+    error.message.includes("Cannot route without structural junctions")
+  );
+}
+
 export class ApplicationStateManager {
   constructor({ floors = DEMO_FLOORS, seedDemoTopology = true } = {}) {
     this.floors = floors.map((floor) => ({ ...floor }));
@@ -713,7 +729,14 @@ export class ApplicationStateManager {
     const name = existingModelCount > 0
       ? `${profile.model} ${existingModelCount + 1}`
       : profile.model;
-    const spatialPosition = this.nextSpatialPosition(floorId);
+    const fallbackPosition = this.nextSpatialPosition(floorId);
+    const spatialPosition = floorplanPosition
+      ? [
+        floorplanPosition[0] / DEMO_FLOORPLAN_PIXELS_PER_METER,
+        floorplanPosition[1] / DEMO_FLOORPLAN_PIXELS_PER_METER,
+        fallbackPosition[2],
+      ]
+      : fallbackPosition;
     const device = createInstance(profileId, {
       id,
       name,
@@ -747,8 +770,9 @@ export class ApplicationStateManager {
   }
 
   moveDeviceInView(deviceId, coordinateSpace, position) {
+    const device = this.networkManager.topology.devices.get(deviceId);
     const placement = this.placements.get(deviceId);
-    if (!placement) throw new Error(`Unknown network device: ${deviceId}`);
+    if (!device || !placement) throw new Error(`Unknown network device: ${deviceId}`);
     if (!["logical-2d", "floorplan-2d"].includes(coordinateSpace)) {
       throw new TypeError(`Unsupported 2D coordinate space: ${coordinateSpace}`);
     }
@@ -756,9 +780,30 @@ export class ApplicationStateManager {
       position.some((value) => !Number.isFinite(value))) {
       throw new TypeError("Device view position must be a finite [x, y] pair.");
     }
-    if (coordinateSpace === "logical-2d") placement.logicalPosition = [...position];
-    else placement.floorplanPosition = [...position];
+    if (coordinateSpace === "logical-2d") {
+      placement.logicalPosition = [...position];
+    } else {
+      const previousPosition = [...device.transform.position];
+      const previousFloorplanPosition = [...placement.floorplanPosition];
+      placement.floorplanPosition = [...position];
+      device.transform.position[0] = position[0] / DEMO_FLOORPLAN_PIXELS_PER_METER;
+      device.transform.position[1] = position[1] / DEMO_FLOORPLAN_PIXELS_PER_METER;
+      let routingWarning = null;
+      try {
+        this.rerouteLinksForDevice(deviceId);
+      } catch (error) {
+        routingWarning = this.invalidateUnavailableRoutes(deviceId, error);
+        if (!routingWarning) {
+          device.transform.position = previousPosition;
+          placement.floorplanPosition = previousFloorplanPosition;
+          throw error;
+        }
+      }
+      this.publish();
+      return routingWarning ? { routingWarning } : undefined;
+    }
     this.publish();
+    return undefined;
   }
 
   renameDevice(deviceId, name) {
@@ -779,14 +824,95 @@ export class ApplicationStateManager {
     }
     if (device.transform.position[axis] === value) return;
     const previousPosition = [...device.transform.position];
+    const placement = this.placements.get(deviceId);
+    const previousFloorplanPosition = placement?.floorplanPosition
+      ? [...placement.floorplanPosition]
+      : null;
     device.transform.position[axis] = value;
+    if (axis < 2 && placement?.floorplanPosition) {
+      placement.floorplanPosition[axis] = value * DEMO_FLOORPLAN_PIXELS_PER_METER;
+    }
+    let routingWarning = null;
     try {
       this.rerouteLinksForDevice(deviceId);
     } catch (error) {
-      device.transform.position = previousPosition;
-      throw error;
+      routingWarning = this.invalidateUnavailableRoutes(deviceId, error);
+      if (!routingWarning) {
+        device.transform.position = previousPosition;
+        if (placement && previousFloorplanPosition) {
+          placement.floorplanPosition = previousFloorplanPosition;
+        }
+        throw error;
+      }
     }
     this.publish();
+    return routingWarning ? { routingWarning } : undefined;
+  }
+
+  setDeviceTransform(deviceId, transform) {
+    const device = this.networkManager.topology.devices.get(deviceId);
+    if (!device) throw new Error(`Unknown network device: ${deviceId}`);
+    if (!transform || typeof transform !== "object") {
+      throw new TypeError("Device transform must include position, rotation, and scale vectors.");
+    }
+    const nextTransform = {
+      position: validateTransformVector(transform.position, "Position"),
+      rotation: validateTransformVector(transform.rotation, "Rotation"),
+      scale: validateTransformVector(transform.scale, "Scale", { positive: true }),
+    };
+    const previousTransform = {
+      position: [...device.transform.position],
+      rotation: [...device.transform.rotation],
+      scale: [...device.transform.scale],
+    };
+    const placement = this.placements.get(deviceId);
+    const previousFloorplanPosition = placement?.floorplanPosition
+      ? [...placement.floorplanPosition]
+      : null;
+    const positionChanged = nextTransform.position.some(
+      (value, axis) => value !== previousTransform.position[axis]
+    );
+    Object.assign(device.transform, nextTransform);
+    if (placement?.floorplanPosition) {
+      placement.floorplanPosition = [
+        nextTransform.position[0] * DEMO_FLOORPLAN_PIXELS_PER_METER,
+        nextTransform.position[1] * DEMO_FLOORPLAN_PIXELS_PER_METER,
+      ];
+    }
+    let routingWarning = null;
+    try {
+      if (positionChanged) this.rerouteLinksForDevice(deviceId);
+    } catch (error) {
+      routingWarning = this.invalidateUnavailableRoutes(deviceId, error);
+      if (!routingWarning) {
+        Object.assign(device.transform, previousTransform);
+        if (placement && previousFloorplanPosition) {
+          placement.floorplanPosition = previousFloorplanPosition;
+        }
+        throw error;
+      }
+    }
+    this.publish();
+    return routingWarning ? { routingWarning } : undefined;
+  }
+
+  invalidateUnavailableRoutes(deviceId, error) {
+    if (!isUnavailableConduitRoute(error)) return null;
+    const links = [...this.networkManager.topology.links.values()].filter((link) =>
+      link.routingAlgorithm && (
+        this.networkManager.findDeviceForPort(link.portAId).id === deviceId ||
+        this.networkManager.findDeviceForPort(link.portBId).id === deviceId
+      )
+    );
+    if (links.length === 0) return null;
+    for (const link of links) {
+      this.conduitRouter.releaseRoute(link.id);
+      link.routePoints = [];
+      link.junctionIds = [];
+      link.conduitSegmentIds = [];
+      link.routingAlgorithm = null;
+    }
+    return `Device placement was saved, but ${links.length} cable route${links.length === 1 ? "" : "s"} could not be maintained (${error.message}). Adjust the pathways and route cables again.`;
   }
 
   setInterfaceAdminEnabled(deviceId, interfaceId, enabled) {

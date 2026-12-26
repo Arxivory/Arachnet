@@ -256,7 +256,8 @@ export function createDemoFloorModel(
   floorId,
   devices = DEMO_DEVICE_SEEDS,
   links = [],
-  floors = DEMO_FLOORS
+  floors = DEMO_FLOORS,
+  selectedDeviceId = null
 ) {
   const floor = floors.find((item) => item.id === floorId);
   if (!floor) throw new Error(`Unknown floor: ${floorId}`);
@@ -277,17 +278,29 @@ export function createDemoFloorModel(
 
   for (const device of devices.filter((item) => item.floorId === floorId)) {
     const [x, y, z] = device.transform?.position ?? device.position;
+    const rotation = device.transform?.rotation ?? [0, 0, 0];
+    const scale = device.transform?.scale ?? [1, 1, 1];
     const wireless = device.kind === "wireless-ap";
+    const deviceGroup = new THREE.Group();
+    deviceGroup.name = `${device.name} (${device.id})`;
+    deviceGroup.userData.deviceId = device.id;
+    deviceGroup.position.set(x, y, z);
+    deviceGroup.rotation.set(...rotation);
+    deviceGroup.scale.set(...scale);
     addBox(
-      group,
-      x,
-      y,
-      z,
+      deviceGroup,
+      0,
+      0,
+      0,
       wireless ? 0.65 : 0.9,
       wireless ? 0.65 : 0.6,
       wireless ? 0.12 : 0.45,
-      DEVICE_COLORS[device.kind]
+      DEVICE_COLORS[device.kind],
+      device.id === selectedDeviceId
+        ? { emissive: 0x1d4ed8, emissiveIntensity: 0.25 }
+        : {}
     );
+    group.add(deviceGroup);
   }
   addFloorCableRoutes(group, floor, links);
   return group;

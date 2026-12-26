@@ -4,7 +4,7 @@ import { DeviceCatalog } from "../library/device-catalog";
 
 function vector3(value, field) {
   if (!Array.isArray(value) || value.length !== 3 || value.some((part) => !Number.isFinite(part))) {
-    throw new TypeError(`${field} must be a three-number array in meters/radians.`);
+    throw new TypeError(`${field} must be a three-number array.`);
   }
   return [...value];
 }
@@ -36,6 +36,7 @@ export class Device {
     floorId = null,
     position = [0, 0, 0],
     rotation = [0, 0, 0],
+    scale = [1, 1, 1],
     hardwareProfile = null,
   }) {
     if (new.target === Device) {
@@ -57,9 +58,14 @@ export class Device {
     this.model = model ?? resolvedProfile?.model ?? "generic";
     this.profileId = resolvedProfile?.id ?? profileId;
     this.floorId = floorId;
+    const deviceScale = vector3(scale, "scale");
+    if (deviceScale.some((value) => value <= 0)) {
+      throw new RangeError("Device scale values must be positive.");
+    }
     this.transform = {
       position: vector3(position, "position"),
       rotation: vector3(rotation, "rotation"),
+      scale: deviceScale,
     };
     this.hardwareProfile = resolvedProfile;
     this.ports = new Map();
@@ -160,6 +166,7 @@ export class Device {
       transform: {
         position: [...this.transform.position],
         rotation: [...this.transform.rotation],
+        scale: [...this.transform.scale],
       },
       hardwareProfile: this.hardwareProfile ? cloneProfile(this.hardwareProfile) : null,
       ports: [...this.ports.values()].map((port) => port.toJSON()),

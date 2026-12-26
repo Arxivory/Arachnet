@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
+import { TransformControls } from "three/examples/jsm/controls/TransformControls";
 import { FpsController, MultiFloorWorld } from "../../core/rendering-engine";
 import {
   createDemoFloorModel,
@@ -25,13 +26,19 @@ export default function InteractiveModeView({
   junctions = [],
   pathways = [],
   engineeringDetail = false,
+  selectedDeviceId = null,
+  gizmoMode = "translate",
+  onSelectDevice,
+  onTransformChange,
   active = false,
 }) {
   const canvasRef = useRef(null);
   const rendererRef = useRef(null);
   const worldRef = useRef(null);
   const controllerRef = useRef(null);
+  const transformControlsRef = useRef(null);
   const modelsRef = useRef([]);
+  const deviceModelsRef = useRef([]);
   const linkModelRef = useRef(null);
   const framedImportKeyRef = useRef("");
   const devicesRef = useRef(devices);
@@ -40,12 +47,16 @@ export default function InteractiveModeView({
   const importedModelsRef = useRef(importedModels);
   const junctionsRef = useRef(junctions);
   const pathwaysRef = useRef(pathways);
+  const onTransformChangeRef = useRef(onTransformChange);
+  const devicesByIdRef = useRef(new Map(devices.map((device) => [device.id, device])));
   devicesRef.current = devices;
   linksRef.current = links;
   floorsRef.current = floors;
   importedModelsRef.current = importedModels;
   junctionsRef.current = junctions;
   pathwaysRef.current = pathways;
+  onTransformChangeRef.current = onTransformChange;
+  devicesByIdRef.current = new Map(devices.map((device) => [device.id, device]));
   const floorGeometryKey = useMemo(() => JSON.stringify(
     floors.map(({ id, zMin, zMax }) => ({ id, zMin, zMax }))
   ), [floors]);
@@ -59,11 +70,14 @@ export default function InteractiveModeView({
     conduitType: pathway.conduitType,
   }))), [pathways]);
   const [renderError, setRenderError] = useState("");
+  const [transformWarning, setTransformWarning] = useState("");
   const deviceGeometryKey = useMemo(() => JSON.stringify(devices.map((device) => ({
     id: device.id,
     kind: device.kind,
     floorId: device.floorId,
     position: device.transform?.position ?? device.position,
+    rotation: device.transform?.rotation,
+    scale: device.transform?.scale,
   }))), [devices]);
   const linkGeometryKey = useMemo(() => JSON.stringify(links.map((link) => ({
     id: link.id,
@@ -93,6 +107,31 @@ export default function InteractiveModeView({
       rendererRef.current = renderer;
       worldRef.current = world;
       controllerRef.current = new FpsController({ moveSpeed: 5 });
+      const transformControls = new TransformControls(world.camera, canvas);
+      world.scene.add(transformControls.getHelper());
+      transformControls.addEventListener("change", () => world.render());
+      transformControls.addEventListener("dragging-changed", (event) => {
+        if (event.value) controllerRef.current?.keys.clear();
+        if (event.value || !transformControls.object) return;
+        const object = transformControls.object;
+        try {
+          const result = onTransformChangeRef.current?.(object.userData.deviceId, {
+            position: object.position.toArray(),
+            rotation: object.rotation.toArray().slice(0, 3),
+            scale: object.scale.toArray(),
+          });
+          setTransformWarning(result?.routingWarning ?? "");
+        } catch (error) {
+          const device = devicesByIdRef.current.get(object.userData.deviceId);
+          if (device) {
+            object.position.fromArray(device.transform.position);
+            object.rotation.fromArray(device.transform.rotation);
+            object.scale.fromArray(device.transform.scale ?? [1, 1, 1]);
+          }
+          setRenderError(error.message);
+        }
+      });
+      transformControlsRef.current = transformControls;
       resize = () => {
         const bounds = canvas.getBoundingClientRect();
         const width = Math.max(bounds.width || 900, 1);
@@ -118,10 +157,17 @@ export default function InteractiveModeView({
 
     return () => {
       controllerRef.current?.stop();
+      transformControlsRef.current?.detach();
+      transformControlsRef.current?.dispose();
+      if (transformControlsRef.current?.getHelper()) {
+        worldRef.current?.scene.remove(transformControlsRef.current.getHelper());
+      }
+      transformControlsRef.current = null;
       if (linkModelRef.current) worldRef.current?.scene.remove(linkModelRef.current);
       worldRef.current?.dispose();
       modelsRef.current.forEach(disposeObject);
       modelsRef.current = [];
+      deviceModelsRef.current = [];
       disposeObject(linkModelRef.current);
       linkModelRef.current = null;
       rendererRef.current?.dispose();
@@ -139,13 +185,20 @@ export default function InteractiveModeView({
     try {
       const currentFloors = floorsRef.current;
       const currentImportedModels = importedModelsRef.current;
+      transformControlsRef.current?.detach();
       world.setFloors(currentFloors);
       const nextContents = currentFloors.map((floor) => {
         const content = new THREE.Group();
         for (const importedModel of currentImportedModels.filter((item) => item.floorId === floor.id)) {
           content.add(importedModel.object3D.clone(true));
         }
-        const model = createDemoFloorModel(floor.id, devicesRef.current, [], currentFloors);
+        const model = createDemoFloorModel(
+          floor.id,
+          devicesRef.current,
+          [],
+          currentFloors,
+          selectedDeviceId
+        );
         const pathwayModel = createSpatialPathwayModel(
           junctionsRef.current,
           pathwaysRef.current,
@@ -174,6 +227,7 @@ export default function InteractiveModeView({
       }
       modelsRef.current.forEach(disposeObject);
       modelsRef.current = nextContents.flatMap(({ owned }) => owned);
+      deviceModelsRef.current = nextContents.map(({ owned }) => owned[0]);
       if (linkModelRef.current) world.scene.remove(linkModelRef.current);
       disposeObject(linkModelRef.current);
       linkModelRef.current = createDemoLinkModel(linksRef.current);
@@ -189,7 +243,23 @@ export default function InteractiveModeView({
     importedGeometryKey,
     linkGeometryKey,
     pathwayGeometryKey,
+    selectedDeviceId,
   ]);
+
+  useEffect(() => {
+    const controls = transformControlsRef.current;
+    if (!controls) return;
+    controls.detach();
+    controls.setMode(gizmoMode);
+    if (selectedDeviceId) {
+      for (const model of deviceModelsRef.current) {
+        model.traverse((object) => {
+          if (object.userData.deviceId === selectedDeviceId) controls.attach(object);
+        });
+      }
+    }
+    worldRef.current?.render();
+  }, [deviceGeometryKey, gizmoMode, selectedDeviceId]);
 
   useEffect(() => {
     if (!active || !worldRef.current || !controllerRef.current) return undefined;
@@ -217,6 +287,37 @@ export default function InteractiveModeView({
     };
   }, [active]);
 
+  function selectDevice(event) {
+    const canvas = canvasRef.current;
+    const world = worldRef.current;
+    if (!canvas || !world) return;
+    const bounds = canvas.getBoundingClientRect();
+    const pointer = new THREE.Vector2(
+      ((event.clientX - bounds.left) / bounds.width) * 2 - 1,
+      -((event.clientY - bounds.top) / bounds.height) * 2 + 1
+    );
+    const raycaster = new THREE.Raycaster();
+    raycaster.setFromCamera(pointer, world.camera);
+    const hit = raycaster.intersectObjects(deviceModelsRef.current, true).find(({ object }) => {
+      let current = object;
+      while (current && !current.userData.deviceId) current = current.parent;
+      return Boolean(current?.userData.deviceId);
+    });
+    if (hit) {
+      let selectedObject = hit.object;
+      while (selectedObject && !selectedObject.userData.deviceId) selectedObject = selectedObject.parent;
+      if (selectedObject?.userData.deviceId) {
+        event.preventDefault();
+        if (canvas.ownerDocument.pointerLockElement === canvas) {
+          canvas.ownerDocument.exitPointerLock?.();
+        }
+        onSelectDevice?.(selectedObject.userData.deviceId);
+      }
+    } else if (selectedDeviceId) {
+      event.preventDefault();
+    }
+  }
+
   return (
     <div className="render-surface interactive-surface">
       <canvas
@@ -224,8 +325,10 @@ export default function InteractiveModeView({
         className="render-canvas"
         aria-label="Interactive multi-floor building view"
         title="Click to capture the pointer. Move with W, A, S, D; use Space and Shift to change height."
+        onClickCapture={selectDevice}
       />
       {renderError && <p className="render-error" role="status">Interactive 3D unavailable: {renderError}</p>}
+      {transformWarning && <p className="render-error" role="status">{transformWarning}</p>}
     </div>
   );
 }

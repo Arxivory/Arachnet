@@ -37,6 +37,7 @@ export default function App() {
   const [importedModels, setImportedModels] = useState([]);
   const [pathwayEditorActive, setPathwayEditorActive] = useState(false);
   const [engineeringDetail, setEngineeringDetail] = useState(false);
+  const [gizmoMode, setGizmoMode] = useState("translate");
 
   async function importBim(file, { signal, onJobUpdate } = {}) {
     const result = await pythonServices.bimIngestion.uploadIfc(file, { signal, onJobUpdate });
@@ -150,9 +151,12 @@ export default function App() {
             pathwayEditorActive={pathwayEditorActive}
             placements={applicationState.placements}
             selectedDeviceId={applicationState.selectedDeviceId}
+            gizmoMode={gizmoMode}
             onSelectDevice={(deviceId) => stateManager.selectDevice(deviceId)}
             onMoveDevice={(deviceId, coordinateSpace, position) =>
               stateManager.moveDeviceInView(deviceId, coordinateSpace, position)}
+            onTransformChange={(deviceId, transform) =>
+              stateManager.setDeviceTransform(deviceId, transform)}
             onAddDevice={(profileId, floorId, placement) =>
               stateManager.addDeviceFromProfile(profileId, floorId, placement)}
             onConnectEthernet={(portAId, portBId, options) =>
@@ -182,6 +186,13 @@ export default function App() {
             onRename={(deviceId, name) => stateManager.renameDevice(deviceId, name)}
             onPositionChange={(deviceId, axis, value) =>
               stateManager.setDevicePosition(deviceId, axis, value)}
+            onTransformChange={(deviceId, transform) =>
+              stateManager.setDeviceTransform(deviceId, transform)}
+            gizmoMode={gizmoMode}
+            onGizmoModeChange={setGizmoMode}
+            showSpatialTransform={
+              viewState.mode === VIEW_MODES.CAD || viewState.mode === VIEW_MODES.INTERACTIVE
+            }
             onInterfaceAdminChange={(deviceId, interfaceId, enabled) =>
               stateManager.setInterfaceAdminEnabled(deviceId, interfaceId, enabled)}
             onApplyInterface={(deviceId, interfaceId, config) =>

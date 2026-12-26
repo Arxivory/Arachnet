@@ -794,6 +794,270 @@ html,
   background-color: #dce5ed;
 }
 
+.device-transform-panel {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 10;
+  display: flex;
+  width: min(290px, calc(100% - 24px));
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 7px;
+  background: #fffffff2;
+  box-shadow: 0 8px 24px #0f172a24;
+  color: #1e293b;
+  font-size: 10px;
+}
+
+.properties-panel .device-transform-panel {
+  position: static;
+  width: 100%;
+  margin-bottom: 12px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.device-transform-panel > header,
+.device-transform-panel > header > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.device-transform-panel > header > div {
+  align-items: flex-start;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.device-transform-panel > header span,
+.device-transform-panel > small {
+  color: #64748b;
+}
+
+.device-transform-panel > header > label,
+.device-transform-panel fieldset label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: #475569;
+}
+
+.device-transform-panel-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.device-transform-panel-actions > button {
+  width: 26px;
+  height: 26px;
+  border: 1px solid #cbd5e1;
+  border-radius: 4px;
+  background: #fff;
+  color: #475569;
+  cursor: pointer;
+  font-size: 17px;
+}
+
+.device-transform-panel select,
+.device-transform-panel input {
+  min-width: 0;
+  height: 27px;
+  padding: 3px 5px;
+  border: 1px solid #cbd5e1;
+  border-radius: 4px;
+  background: #fff;
+  color: #1e293b;
+  font: inherit;
+}
+
+.device-transform-panel fieldset {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+  margin: 0;
+  padding: 5px 6px 6px;
+  border: 1px solid #e2e8f0;
+  border-radius: 4px;
+}
+
+.device-transform-panel legend {
+  padding: 0 3px;
+  color: #334155;
+  font-weight: 600;
+}
+
+.device-transform-panel fieldset label {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+}
+
+.device-transform-panel > span {
+  color: #64748b;
+}
+
+.device-transform-panel .device-transform-error {
+  color: #b91c1c;
+}
+
+.stacked-device-node {
+  position: absolute;
+  z-index: 2;
+  display: flex;
+  width: 76px;
+  height: 68px;
+  transform: translate(-50%, -50%);
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  border: 2px solid #7c3aed;
+  border-radius: 8px;
+  background: #f5f3ff;
+  color: #5b21b6;
+  cursor: grab;
+  font: inherit;
+  font-size: 10px;
+  box-shadow: 0 2px 10px #0f172a24;
+}
+
+.stacked-device-node span {
+  font-size: 9px;
+}
+
+.stacked-device-node:active {
+  cursor: grabbing;
+}
+
+.stacked-device-backdrop {
+  position: absolute;
+  z-index: 15;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: #0f172a66;
+}
+
+.stacked-device-dialog {
+  width: min(420px, calc(100% - 32px));
+  max-height: min(420px, calc(100% - 32px));
+  overflow: auto;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: 0 16px 40px #0f172a40;
+  color: #1e293b;
+}
+
+.stacked-device-dialog > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.stacked-device-dialog > header div {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.stacked-device-dialog > header span,
+.stacked-device-dialog li small {
+  color: #64748b;
+  font-size: 10px;
+}
+
+.stacked-device-dialog > header button {
+  border: 0;
+  background: transparent;
+  color: #475569;
+  cursor: pointer;
+  font-size: 20px;
+}
+
+.stacked-device-dialog ul {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 10px;
+  list-style: none;
+}
+
+.stacked-device-dialog li {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px;
+  border: 1px solid #e2e8f0;
+  border-radius: 5px;
+}
+
+.stacked-device-dialog li > button {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  border: 0;
+  background: transparent;
+  color: #1e293b;
+  cursor: pointer;
+  text-align: left;
+}
+
+.stacked-device-dialog li > button span {
+  color: #64748b;
+}
+
+.stacked-device-unstack {
+  align-self: flex-start;
+  padding: 4px 8px;
+  border: 1px solid #cbd5e1;
+  border-radius: 4px;
+  background: #f8fafc;
+  color: #334155;
+  cursor: pointer;
+  font: inherit;
+  font-size: 10px;
+}
+
+.stack-confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 7px;
+  padding: 10px 12px 12px;
+}
+
+.stack-confirm-actions button {
+  min-height: 30px;
+  padding: 5px 9px;
+  border: 1px solid #cbd5e1;
+  border-radius: 4px;
+  background: #f8fafc;
+  color: #334155;
+  cursor: pointer;
+  font: inherit;
+  font-size: 10px;
+}
+
+.stack-confirm-actions button:last-child {
+  border-color: #1d4ed8;
+  background: #2563eb;
+  color: #fff;
+}
+
 .render-canvas {
   position: absolute;
   inset: 0;

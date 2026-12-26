@@ -16,6 +16,26 @@ test("demo floorplan and CAD placements share identical horizontal coordinates",
   }
 });
 
+test("renders spatial device transforms on their CAD objects and makes them pickable", () => {
+  const device = {
+    id: "placed-router",
+    name: "Placed router",
+    kind: "router",
+    floorId: "floor-1",
+    transform: {
+      position: [4, 5, 0.7],
+      rotation: [0.1, 0.2, 0.3],
+      scale: [1, 1.2, 0.8],
+    },
+  };
+  const model = createDemoFloorModel("floor-1", [device]);
+  const deviceObject = model.children.find(({ userData }) => userData.deviceId === device.id);
+
+  expect(deviceObject.position.toArray()).toEqual([4, 5, 0.7]);
+  expect(deviceObject.rotation.toArray()).toEqual([0.1, 0.2, 0.3, "XYZ"]);
+  expect(deviceObject.scale.toArray()).toEqual([1, 1.2, 0.8]);
+});
+
 test("keeps per-floor cable geometry in local 3D space while clipping risers at floor bounds", () => {
   const link = {
     id: "cross-floor",

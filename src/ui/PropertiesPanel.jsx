@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Settings2 } from "lucide-react";
 import DeviceConfigurationModal from "./DeviceConfigurationModal";
+import DeviceTransformPanel from "./Workspace/DeviceTransformPanel";
 
 export default function PropertiesPanel({
   device = null,
@@ -8,6 +9,10 @@ export default function PropertiesPanel({
   links = [],
   onRename,
   onPositionChange,
+  onTransformChange,
+  gizmoMode = "translate",
+  onGizmoModeChange,
+  showSpatialTransform = false,
   onInterfaceAdminChange,
   onApplyInterface,
   onApplySwitch,
@@ -19,6 +24,7 @@ export default function PropertiesPanel({
   const [nameError, setNameError] = useState("");
   const [draftName, setDraftName] = useState(device?.name ?? "");
   const [interfaceError, setInterfaceError] = useState("");
+  const [transformError, setTransformError] = useState("");
   const [configurationOpen, setConfigurationOpen] = useState(false);
   const [configurationNotice, setConfigurationNotice] = useState("");
   const noticeTimer = useRef(null);
@@ -27,6 +33,7 @@ export default function PropertiesPanel({
     setDraftName(device?.name ?? "");
     setNameError("");
     setInterfaceError("");
+    setTransformError("");
   }, [device?.id, device?.name]);
 
   useEffect(() => () => window.clearTimeout(noticeTimer.current), []);
@@ -95,25 +102,42 @@ export default function PropertiesPanel({
         {nameError && <p className="property-error" role="status">{nameError}</p>}
       </div>
       <hr className="header-separator" />
-      <h3>Position (meters)</h3>
-      <div className="transform-header"><span></span><span>X</span><span>Y</span><span>Z</span></div>
-      <div className="transform-grid">
-        <label htmlFor="position-x">Position</label>
-        {device.transform.position.map((value, axis) => (
-          <input
-            key={axis}
-            id={`position-${"xyz"[axis]}`}
-            aria-label={`Position ${"XYZ"[axis]}`}
-            type="number"
-            step="0.1"
-            value={value}
-            onChange={(event) => {
-              if (event.target.value === "") return;
-              onPositionChange?.(device.id, axis, Number(event.target.value));
-            }}
-          />
-        ))}
-      </div>
+      {showSpatialTransform ? (
+        <DeviceTransformPanel
+          device={device}
+          mode={gizmoMode}
+          onModeChange={onGizmoModeChange}
+          onChange={onTransformChange}
+        />
+      ) : (
+        <>
+          <h3>Position (meters)</h3>
+          <div className="transform-header"><span></span><span>X</span><span>Y</span><span>Z</span></div>
+          <div className="transform-grid">
+            <label htmlFor="position-x">Position</label>
+            {device.transform.position.map((value, axis) => (
+              <input
+                key={axis}
+                id={`position-${"xyz"[axis]}`}
+                aria-label={`Position ${"XYZ"[axis]}`}
+                type="number"
+                step="0.1"
+                value={value}
+                onChange={(event) => {
+                  if (event.target.value === "") return;
+                  try {
+                    const result = onPositionChange?.(device.id, axis, Number(event.target.value));
+                    setTransformError(result?.routingWarning ?? "");
+                  } catch (error) {
+                    setTransformError(error.message);
+                  }
+                }}
+              />
+            ))}
+          </div>
+          {transformError && <p className="property-error" role="status">{transformError}</p>}
+        </>
+      )}
       <details className="port-inventory">
         <summary>Ports and interfaces ({ports.length})</summary>
         <ul>

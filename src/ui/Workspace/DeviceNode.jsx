@@ -27,6 +27,8 @@ export default function DeviceNode({
   interactionMode = "select",
   onSelect,
   onMove,
+  onMoveStart,
+  onMoveEnd,
   onCablePick,
   onShowCrossFloorConnections,
 }) {
@@ -47,6 +49,7 @@ export default function DeviceNode({
     event.preventDefault();
     event.stopPropagation();
     onSelect?.(device.id);
+    onMoveStart?.(device.id, [x, y]);
     dragStart.current = {
       pointerId: event.pointerId,
       clientX: event.clientX,
@@ -66,7 +69,13 @@ export default function DeviceNode({
   }
 
   function handlePointerUp(event) {
-    if (dragStart.current?.pointerId !== event.pointerId) return;
+    const start = dragStart.current;
+    if (start?.pointerId !== event.pointerId) return;
+    const position = [start.x + event.clientX - start.clientX, start.y + event.clientY - start.clientY];
+    if (onMoveEnd && (position[0] !== start.x || position[1] !== start.y)) {
+      onMove?.(device.id, position);
+    }
+    onMoveEnd?.(device.id, position, [start.x, start.y]);
     dragStart.current = null;
     if (event.currentTarget.hasPointerCapture?.(event.pointerId)) {
       event.currentTarget.releasePointerCapture(event.pointerId);

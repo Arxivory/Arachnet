@@ -14,7 +14,10 @@ export class FpsController {
     this.camera = null;
     this.element = null;
     this.started = false;
-    this.onKeyDown = (event) => this.keys.add(event.code);
+    this.onKeyDown = (event) => {
+      if (event.target?.matches?.("input, select, textarea, [contenteditable='true']")) return;
+      this.keys.add(event.code);
+    };
     this.onKeyUp = (event) => this.keys.delete(event.code);
     this.onMouseMove = (event) => {
       if (this.element?.ownerDocument?.pointerLockElement !== this.element) return;
@@ -25,7 +28,9 @@ export class FpsController {
       ));
       this.updateCameraDirection();
     };
-    this.requestPointerLock = () => this.element?.requestPointerLock?.();
+    this.requestPointerLock = (event) => {
+      if (!event?.defaultPrevented) this.element?.requestPointerLock?.();
+    };
   }
 
   start(camera, element) {

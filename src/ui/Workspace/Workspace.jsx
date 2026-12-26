@@ -21,8 +21,10 @@ export default function Workspace({
   links = EMPTY_LINKS,
   placements = EMPTY_PLACEMENTS,
   selectedDeviceId = null,
+  gizmoMode = "translate",
   onSelectDevice,
   onMoveDevice,
+  onTransformChange,
   onAddDevice,
   onConnectEthernet,
   onDisconnectEthernet,
@@ -138,6 +140,10 @@ export default function Workspace({
                 pathways={pathways}
                 engineeringDetail={engineeringDetail}
                 pathwayEditorActive={pathwayEditorActive}
+                selectedDeviceId={selectedDeviceId}
+                gizmoMode={gizmoMode}
+                onSelectDevice={onSelectDevice}
+                onTransformChange={onTransformChange}
                 onAddManualPathway={onAddManualPathway}
                 onClosePathwayEditor={onClosePathwayEditor}
                 active={viewState.mode === VIEW_MODES.CAD}
@@ -152,6 +158,10 @@ export default function Workspace({
                 junctions={junctions}
                 pathways={pathways}
                 engineeringDetail={engineeringDetail}
+                selectedDeviceId={selectedDeviceId}
+                gizmoMode={gizmoMode}
+                onSelectDevice={onSelectDevice}
+                onTransformChange={onTransformChange}
                 active={viewState.mode === VIEW_MODES.INTERACTIVE}
               />
             </div>

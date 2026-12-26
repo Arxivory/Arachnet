@@ -27,8 +27,13 @@ export default function PhysicalModeView({
   onShowCrossFloorConnections,
 }) {
   const canvasRef = useRef(null);
+  const stackDragRef = useRef(null);
+  const stackWasDraggedRef = useRef(false);
   const [renderError, setRenderError] = useState("");
   const [interactionError, setInteractionError] = useState("");
+  const [stackedDeviceIds, setStackedDeviceIds] = useState(null);
+  const [draggingDeviceId, setDraggingDeviceId] = useState(null);
+  const [pendingStack, setPendingStack] = useState(null);
   const [viewport, setViewport] = useState({ width: 900, height: 560 });
   const { offset, isPanning, handlers } = usePanInteraction(interactionMode);
   const transform = useMemo(() => new FloorplanTransform(
@@ -92,6 +97,33 @@ export default function PhysicalModeView({
     const [x, y] = transform.toViewport(floorplanPosition);
     return [{ device, x, y }];
   }), [devices, placements, transform]);
+  const positionedGroups = useMemo(() => {
+    const remaining = new Set(positionedDevices.map((_, index) => index));
+    const groups = [];
+    while (remaining.size > 0) {
+      const firstIndex = remaining.values().next().value;
+      remaining.delete(firstIndex);
+      const group = [positionedDevices[firstIndex]];
+      const queue = [positionedDevices[firstIndex]];
+      while (queue.length > 0) {
+        const current = queue.pop();
+        for (const index of [...remaining]) {
+          const candidate = positionedDevices[index];
+          if (candidate.device.id === draggingDeviceId || current.device.id === draggingDeviceId) continue;
+          if (Math.abs(candidate.x - current.x) >= 70 ||
+            Math.abs(candidate.y - current.y) >= 68) continue;
+          remaining.delete(index);
+          group.push(candidate);
+          queue.push(candidate);
+        }
+      }
+      groups.push(group);
+    }
+    return groups;
+  }, [draggingDeviceId, positionedDevices]);
+  const stackedDevices = stackedDeviceIds
+    ? devices.filter(({ id }) => stackedDeviceIds.includes(id))
+    : [];
 
   function handleDrop(event) {
     event.preventDefault();
@@ -103,6 +135,19 @@ export default function PhysicalModeView({
         event.clientX - bounds.left - offset.x,
         event.clientY - bounds.top - offset.y,
       ];
+      const collision = positionedDevices.find(({ x, y }) =>
+        Math.abs(x - viewportPoint[0]) < 70 && Math.abs(y - viewportPoint[1]) < 68
+      );
+      if (collision) {
+        setPendingStack({
+          type: "new",
+          profileId,
+          deviceName: profileId,
+          collisionName: collision.device.name,
+          target: transform.toFloorplan(viewportPoint),
+        });
+        return;
+      }
       onAddDevice?.(profileId, {
         floorplanPosition: transform.toFloorplan(viewportPoint),
       });
@@ -114,8 +159,67 @@ export default function PhysicalModeView({
 
   function handleWorkspaceClick(event) {
     if (interactionMode !== "select") return;
-    if (event.target.closest(".network-device-node, .cross-floor-device-indicator")) return;
+    if (event.target.closest(
+      ".network-device-node, .cross-floor-device-indicator, .stacked-device-node, .stacked-device-backdrop"
+    )) return;
     onSelectDevice?.(null);
+  }
+
+  function commitDeviceMove(deviceId, viewportPosition) {
+    try {
+      const result = onMoveDevice?.(
+        deviceId,
+        "floorplan-2d",
+        transform.toFloorplan(viewportPosition)
+      );
+      if (result?.routingWarning) setInteractionError(result.routingWarning);
+    } catch (error) {
+      setInteractionError(error.message);
+    }
+  }
+
+  function finishDeviceDrag(deviceId, targetViewPosition, originViewPosition) {
+    setDraggingDeviceId(null);
+    if (targetViewPosition[0] === originViewPosition[0] &&
+      targetViewPosition[1] === originViewPosition[1]) return;
+    const collision = positionedDevices.find(({ device, x, y }) =>
+      device.id !== deviceId &&
+      Math.abs(x - targetViewPosition[0]) < 70 &&
+      Math.abs(y - targetViewPosition[1]) < 68
+    );
+    if (!collision) return;
+
+    const origin = transform.toFloorplan(originViewPosition);
+    const target = transform.toFloorplan(targetViewPosition);
+    commitDeviceMove(deviceId, originViewPosition);
+    setPendingStack({
+      type: "move",
+      deviceId,
+      deviceName: devices.find(({ id }) => id === deviceId)?.name ?? "Device",
+      collisionName: collision.device.name,
+      origin,
+      target,
+    });
+  }
+
+  function moveStack(group, event) {
+    const drag = stackDragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    const deltaX = event.clientX - drag.clientX;
+    const deltaY = event.clientY - drag.clientY;
+    if (Math.hypot(deltaX, deltaY) > 4) stackWasDraggedRef.current = true;
+    if (!stackWasDraggedRef.current) return;
+    for (const item of drag.items) {
+      commitDeviceMove(item.deviceId, [item.x + deltaX, item.y + deltaY]);
+    }
+  }
+
+  function finishStackDrag(event) {
+    if (stackDragRef.current?.pointerId !== event.pointerId) return;
+    stackDragRef.current = null;
+    if (event.currentTarget.hasPointerCapture?.(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
   }
 
   return (
@@ -140,26 +244,161 @@ export default function PhysicalModeView({
             No usable floor-plan geometry was found for this level.
           </p>
         )}
-        {positionedDevices.map(({ device, x, y }) => (
+        {positionedGroups.map((group) => group.length === 1 ? (
           <DeviceNode
-            key={device.id}
-            device={device}
-            crossFloorConnections={crossFloorConnections[device.id]}
-            label={device.name}
-            x={x}
-            y={y}
-            selected={selectedDeviceId === device.id}
+            key={group[0].device.id}
+            device={group[0].device}
+            crossFloorConnections={crossFloorConnections[group[0].device.id]}
+            label={group[0].device.name}
+            x={group[0].x}
+            y={group[0].y}
+            selected={selectedDeviceId === group[0].device.id}
             interactionMode={interactionMode}
             onSelect={onSelectDevice}
-            onMove={(deviceId, position) => onMoveDevice?.(
-              deviceId,
-              "floorplan-2d",
-              transform.toFloorplan(position)
-            )}
+            onMoveStart={(deviceId) => {
+              setInteractionError("");
+              setDraggingDeviceId(deviceId);
+            }}
+            onMove={(deviceId, position) => commitDeviceMove(deviceId, position)}
+            onMoveEnd={(deviceId, position, origin) => finishDeviceDrag(deviceId, position, origin)}
             onShowCrossFloorConnections={onShowCrossFloorConnections}
           />
+        ) : (
+          <button
+            key={group.map(({ device }) => device.id).join(":")}
+            type="button"
+            className="stacked-device-node"
+            style={{ left: group[0].x, top: group[0].y }}
+            aria-label={`${group.length} stacked or overlapping network devices`}
+            title="Drag to move the stack; click to inspect or unstack devices"
+            onPointerDown={(event) => {
+              if (event.button !== 0) return;
+              event.preventDefault();
+              event.stopPropagation();
+              stackWasDraggedRef.current = false;
+              stackDragRef.current = {
+                pointerId: event.pointerId,
+                clientX: event.clientX,
+                clientY: event.clientY,
+                items: group.map(({ device, x, y }) => ({ deviceId: device.id, x, y })),
+              };
+              event.currentTarget.setPointerCapture?.(event.pointerId);
+            }}
+            onPointerMove={(event) => moveStack(group, event)}
+            onPointerUp={finishStackDrag}
+            onPointerCancel={finishStackDrag}
+            onClick={() => {
+              if (stackWasDraggedRef.current) {
+                stackWasDraggedRef.current = false;
+                return;
+              }
+              setStackedDeviceIds(group.map(({ device }) => device.id));
+            }}
+          >
+            <strong>Stacked</strong>
+            <span>{group.length} devices</span>
+          </button>
         ))}
       </div>
+      {stackedDevices.length > 0 && (
+        <div className="stacked-device-backdrop">
+          <section className="stacked-device-dialog" role="dialog" aria-modal="true" aria-labelledby="stacked-device-title">
+            <header>
+              <div>
+                <strong id="stacked-device-title">Overlapping devices</strong>
+                <span>Drag the stack to move it, or select a device to inspect or unstack it.</span>
+              </div>
+              <button type="button" aria-label="Close stacked devices" onClick={() => setStackedDeviceIds(null)}>
+                ×
+              </button>
+            </header>
+            <ul>
+              {stackedDevices.map((device) => {
+                const deviceLinks = links.filter((link) =>
+                  link.endpointA?.deviceId === device.id || link.endpointB?.deviceId === device.id
+                );
+                return (
+                  <li key={device.id}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onSelectDevice?.(device.id);
+                        setStackedDeviceIds(null);
+                      }}
+                    >
+                      <strong>{device.name}</strong>
+                      <span>{device.model !== "generic" ? device.model : device.kind}</span>
+                    </button>
+                    <small>
+                      {deviceLinks.length === 0
+                        ? "No connected links"
+                        : deviceLinks.map((link) => {
+                          const peer = link.endpointA?.deviceId === device.id
+                            ? link.endpointB
+                            : link.endpointA;
+                          return `${peer?.deviceName ?? "Network device"} · ${peer?.portName ?? "Port"}`;
+                        }).join(" | ")}
+                    </small>
+                    <button
+                      type="button"
+                      className="stacked-device-unstack"
+                      onClick={() => {
+                        const index = stackedDevices.findIndex(({ id }) => id === device.id);
+                        const groupPosition = positionedDevices.find(({ device: item }) => item.id === device.id);
+                        if (!groupPosition) return;
+                        const destination = [
+                          groupPosition.x + (index % 2 === 0 ? 90 : -90),
+                          groupPosition.y + 90 * (Math.floor(index / 2) + 1),
+                        ];
+                        commitDeviceMove(device.id, destination);
+                      }}
+                    >
+                      Unstack device
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        </div>
+      )}
+      {pendingStack && (
+        <div className="stacked-device-backdrop">
+          <section className="stacked-device-dialog" role="dialog" aria-modal="true" aria-labelledby="stack-confirm-title">
+            <header>
+              <div>
+                <strong id="stack-confirm-title">Confirm stacking</strong>
+                <span>{pendingStack.deviceName} will overlap {pendingStack.collisionName} in Physical mode.</span>
+              </div>
+            </header>
+            <div className="stack-confirm-actions">
+              <button type="button" onClick={() => setPendingStack(null)}>Cancel</button>
+              <button
+                type="button"
+                onClick={() => {
+                  try {
+                    if (pendingStack.type === "new") {
+                      onAddDevice?.(pendingStack.profileId, {
+                        floorplanPosition: pendingStack.target,
+                      });
+                    } else {
+                      commitDeviceMove(
+                        pendingStack.deviceId,
+                        transform.toViewport(pendingStack.target)
+                      );
+                    }
+                    setPendingStack(null);
+                  } catch (error) {
+                    setInteractionError(error.message);
+                  }
+                }}
+              >
+                Stack devices
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
       {renderError && <p className="render-error" role="status">Physical view could not render: {renderError}</p>}
       {interactionError && <p className="render-error" role="status">{interactionError}</p>}
     </div>

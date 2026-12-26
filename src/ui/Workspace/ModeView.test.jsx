@@ -44,7 +44,7 @@ test("renders Logical nodes as library-style device tiles and pans the grid and 
     <LogicalModeView devices={[router]} links={[]} interactionMode="pan" />
   );
   const surface = container.querySelector(".logical-surface");
-  const node = screen.getByRole("button", { name: "Cisco 1941 network device" });
+  const node = screen.getAllByRole("button", { name: "Cisco 1941 network device" })[0];
 
   expect(node).toHaveClass("device-tile");
   expect(node.querySelector("svg")).toBeInTheDocument();
@@ -119,6 +119,98 @@ test("projects only the current imported floor model into the Physical plan", ()
   expect(container.querySelector(".floorplan-underlay")).not.toBeInTheDocument();
   expect(screen.queryByText(/No usable floor-plan geometry/)).not.toBeInTheDocument();
   expect(canvasContext.stroke).toHaveBeenCalled();
+});
+
+test("groups overlapping Physical devices and lets the user inspect and select each one", () => {
+  const devices = [
+    { ...router, id: "router-1", name: "Router One", floorId: "floor-1" },
+    { ...router, id: "switch-1", name: "Switch One", floorId: "floor-1", kind: "switch" },
+  ];
+  const onSelectDevice = jest.fn();
+  const onMoveDevice = jest.fn();
+  render(
+    <PhysicalModeView
+      floor={{ id: "floor-1", label: "Floor 1" }}
+      devices={devices}
+      links={[{
+        id: "link-1",
+        endpointA: { deviceId: "router-1" },
+        endpointB: { deviceId: "switch-1", deviceName: "Switch One", portName: "Gi0/1" },
+      }]}
+      placements={{
+        "router-1": { floorplanPosition: [500, 300] },
+        "switch-1": { floorplanPosition: [500, 300] },
+      }}
+      onSelectDevice={onSelectDevice}
+      onMoveDevice={onMoveDevice}
+    />
+  );
+
+  fireEvent.click(screen.getByRole("button", { name: "2 stacked or overlapping network devices" }));
+  expect(screen.getByRole("dialog", { name: "Overlapping devices" })).toBeInTheDocument();
+  expect(screen.getByText(/Switch One · Gi0\/1/)).toBeInTheDocument();
+  fireEvent.click(screen.getAllByRole("button", { name: "Unstack device" })[0]);
+  expect(onMoveDevice).toHaveBeenCalledWith("router-1", "floorplan-2d", expect.any(Array));
+  fireEvent.click(screen.getByRole("button", { name: /Router One/ }));
+
+  expect(onSelectDevice).toHaveBeenCalledWith("router-1");
+  expect(screen.queryByRole("dialog", { name: "Overlapping devices" })).not.toBeInTheDocument();
+});
+
+test("asks before stacking devices dropped on another Physical device", () => {
+  const onMoveDevice = jest.fn();
+  render(
+    <PhysicalModeView
+      floor={{ id: "floor-1", label: "Floor 1" }}
+      devices={[
+        { ...router, id: "router-1", floorId: "floor-1" },
+        { ...router, id: "switch-1", name: "Switch One", kind: "switch", floorId: "floor-1" },
+      ]}
+      links={[]}
+      placements={{
+        "router-1": { floorplanPosition: [500, 300] },
+        "switch-1": { floorplanPosition: [650, 300] },
+      }}
+      onMoveDevice={onMoveDevice}
+    />
+  );
+
+  const node = screen.getAllByRole("button", { name: "Cisco 1941 network device" })[0];
+  fireEvent.pointerDown(node, { button: 0, pointerId: 12, clientX: 450, clientY: 280 });
+  fireEvent.pointerMove(node, { pointerId: 12, clientX: 585, clientY: 280 });
+  fireEvent.pointerUp(node, { pointerId: 12, clientX: 585, clientY: 280 });
+
+  expect(screen.getByRole("dialog", { name: "Confirm stacking" })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Stack devices" }));
+  expect(onMoveDevice).toHaveBeenLastCalledWith("router-1", "floorplan-2d", [650, 300]);
+});
+
+test("moves a stacked Physical group as one unit", () => {
+  const onMoveDevice = jest.fn();
+  render(
+    <PhysicalModeView
+      floor={{ id: "floor-1", label: "Floor 1" }}
+      devices={[
+        { ...router, id: "router-1", floorId: "floor-1" },
+        { ...router, id: "switch-1", name: "Switch One", kind: "switch", floorId: "floor-1" },
+      ]}
+      links={[]}
+      placements={{
+        "router-1": { floorplanPosition: [500, 300] },
+        "switch-1": { floorplanPosition: [500, 300] },
+      }}
+      onMoveDevice={onMoveDevice}
+    />
+  );
+
+  const stack = screen.getByRole("button", { name: "2 stacked or overlapping network devices" });
+  fireEvent.pointerDown(stack, { button: 0, pointerId: 13, clientX: 450, clientY: 280 });
+  fireEvent.pointerMove(stack, { pointerId: 13, clientX: 480, clientY: 300 });
+  fireEvent.pointerUp(stack, { pointerId: 13, clientX: 480, clientY: 300 });
+
+  expect(onMoveDevice).toHaveBeenCalledWith("router-1", "floorplan-2d", expect.any(Array));
+  expect(onMoveDevice).toHaveBeenCalledWith("switch-1", "floorplan-2d", expect.any(Array));
+  expect(screen.queryByRole("dialog", { name: "Overlapping devices" })).not.toBeInTheDocument();
 });
 
 test("connects devices with the Logical cable tool by selecting free ports", () => {

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader";
 import Topbar from "./Topbar";
 import Toolbar from "./Toolbar/Toolbar";
@@ -25,6 +25,61 @@ export default function App() {
     seedDemoTopology: false,
   }));
   const applicationState = useApplicationState(stateManager);
+  const [deviceModels, setDeviceModels] = useState({});
+  const requestedDeviceModelPaths = useRef(new Set());
+  const loadedDeviceModelsByPath = useRef(new Map());
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  useEffect(() => {
+    const profilesToLoad = new Map();
+    for (const device of applicationState.devices) {
+      const modelPath = device.hardwareProfile?.model3D;
+      if (typeof modelPath !== "string" || modelPath.trim() === "") continue;
+      if (deviceModels[device.profileId]) continue;
+      const profileIds = profilesToLoad.get(modelPath) ?? [];
+      profileIds.push(device.profileId);
+      profilesToLoad.set(modelPath, profileIds);
+    }
+
+    const profilesAlreadyLoaded = {};
+    for (const [modelPath, profileIds] of profilesToLoad) {
+      const loadedModel = loadedDeviceModelsByPath.current.get(modelPath);
+      if (!loadedModel) continue;
+      for (const profileId of profileIds) profilesAlreadyLoaded[profileId] = loadedModel;
+    }
+    if (Object.keys(profilesAlreadyLoaded).length > 0) {
+      setDeviceModels((current) => ({ ...current, ...profilesAlreadyLoaded }));
+    }
+
+    const loader = new GLTFLoader();
+    for (const [modelPath, profileIds] of profilesToLoad) {
+      if (loadedDeviceModelsByPath.current.has(modelPath) ||
+        requestedDeviceModelPaths.current.has(modelPath)) continue;
+      requestedDeviceModelPaths.current.add(modelPath);
+      const assetPath = modelPath.replace(/^\/+/, "");
+      loader.load(
+        `${process.env.PUBLIC_URL}/${assetPath}`,
+        (gltf) => {
+          loadedDeviceModelsByPath.current.set(modelPath, gltf.scene);
+          if (!mounted.current) return;
+          setDeviceModels((current) => {
+            const next = { ...current };
+            for (const profileId of profileIds) next[profileId] = gltf.scene;
+            return next;
+          });
+        },
+        undefined,
+        (error) => {
+          console.warn(`Unable to load device model "${assetPath}"; using the fallback model.`, error);
+        }
+      );
+    }
+  }, [applicationState.devices, deviceModels]);
   const [viewController] = useState(() => new ViewController());
   const viewState = useViewState(viewController);
   const visibleDevices = viewState.mode === "interactive"
@@ -145,6 +200,7 @@ export default function App() {
             devices={applicationState.devices}
             links={applicationState.links}
             importedModels={importedModels}
+            deviceModels={deviceModels}
             junctions={applicationState.junctions}
             pathways={applicationState.pathways}
             engineeringDetail={engineeringDetail}

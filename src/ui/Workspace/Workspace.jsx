@@ -31,6 +31,7 @@ export default function Workspace({
   onSetLinkStatus,
   floors = DEMO_FLOORS,
   importedModels = [],
+  deviceModels = {},
   junctions = [],
   pathways = [],
   engineeringDetail = false,
@@ -134,6 +135,7 @@ export default function Workspace({
                 floor={floor}
                 devices={floorDevices}
                 links={links}
+                deviceModels={deviceModels}
                 floors={floors}
                 importedModels={importedModels}
                 junctions={junctions}
@@ -152,6 +154,7 @@ export default function Workspace({
             <div className="workspace-mode-container" hidden={viewState.mode !== VIEW_MODES.INTERACTIVE}>
               <InteractiveModeView
                 devices={devices}
+                deviceModels={deviceModels}
                 links={links}
                 floors={floors}
                 importedModels={importedModels}

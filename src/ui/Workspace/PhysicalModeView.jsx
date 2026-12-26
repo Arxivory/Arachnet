@@ -33,6 +33,7 @@ export default function PhysicalModeView({
   const [interactionError, setInteractionError] = useState("");
   const [stackedDeviceIds, setStackedDeviceIds] = useState(null);
   const [draggingDeviceId, setDraggingDeviceId] = useState(null);
+  const [previewPositions, setPreviewPositions] = useState({});
   const [pendingStack, setPendingStack] = useState(null);
   const [viewport, setViewport] = useState({ width: 900, height: 560 });
   const { offset, isPanning, handlers } = usePanInteraction(interactionMode);
@@ -52,6 +53,7 @@ export default function PhysicalModeView({
     return links.map((link) => {
       const deviceA = devicesById.get(link.endpointA?.deviceId);
       const deviceB = devicesById.get(link.endpointB?.deviceId);
+      if (deviceA?.floorId !== floor.id || deviceB?.floorId !== floor.id) return link;
       const positionA = deviceA?.transform?.position;
       const positionB = deviceB?.transform?.position;
       if (!positionA || !positionB) return link;
@@ -63,7 +65,7 @@ export default function PhysicalModeView({
         ],
       };
     });
-  }, [devices, floorplanProjection, links]);
+  }, [devices, floorplanProjection, floor, links]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -115,9 +117,9 @@ export default function PhysicalModeView({
       ? floorplanProjection.toFloorplan(spatialPosition)
       : placements[device.id]?.floorplanPosition;
     if (!Array.isArray(floorplanPosition)) return [];
-    const [x, y] = transform.toViewport(floorplanPosition);
+    const [x, y] = previewPositions[device.id] ?? transform.toViewport(floorplanPosition);
     return [{ device, x, y }];
-  }), [devices, floorplanProjection, placements, transform]);
+  }), [devices, floorplanProjection, placements, previewPositions, transform]);
   const positionedGroups = useMemo(() => {
     const remaining = new Set(positionedDevices.map((_, index) => index));
     const groups = [];
@@ -208,6 +210,11 @@ export default function PhysicalModeView({
 
   function finishDeviceDrag(deviceId, targetViewPosition, originViewPosition) {
     setDraggingDeviceId(null);
+    setPreviewPositions((current) => {
+      const next = { ...current };
+      delete next[deviceId];
+      return next;
+    });
     if (targetViewPosition[0] === originViewPosition[0] &&
       targetViewPosition[1] === originViewPosition[1]) return;
     const collision = positionedDevices.find(({ device, x, y }) =>
@@ -215,11 +222,13 @@ export default function PhysicalModeView({
       Math.abs(x - targetViewPosition[0]) < 70 &&
       Math.abs(y - targetViewPosition[1]) < 68
     );
-    if (!collision) return;
+    if (!collision) {
+      commitDeviceMove(deviceId, targetViewPosition);
+      return;
+    }
 
     const origin = transform.toFloorplan(originViewPosition);
     const target = transform.toFloorplan(targetViewPosition);
-    commitDeviceMove(deviceId, originViewPosition);
     setPendingStack({
       type: "move",
       deviceId,
@@ -237,14 +246,28 @@ export default function PhysicalModeView({
     const deltaY = event.clientY - drag.clientY;
     if (Math.hypot(deltaX, deltaY) > 4) stackWasDraggedRef.current = true;
     if (!stackWasDraggedRef.current) return;
-    for (const item of drag.items) {
-      commitDeviceMove(item.deviceId, [item.x + deltaX, item.y + deltaY]);
-    }
+    setPreviewPositions(Object.fromEntries(drag.items.map((item) => [
+      item.deviceId,
+      [item.x + deltaX, item.y + deltaY],
+    ])));
   }
 
   function finishStackDrag(event) {
-    if (stackDragRef.current?.pointerId !== event.pointerId) return;
+    const drag = stackDragRef.current;
+    if (drag?.pointerId !== event.pointerId) return;
+    const deltaX = event.clientX - drag.clientX;
+    const deltaY = event.clientY - drag.clientY;
     stackDragRef.current = null;
+    if (stackWasDraggedRef.current) {
+      for (const item of drag.items) {
+        commitDeviceMove(item.deviceId, [item.x + deltaX, item.y + deltaY]);
+      }
+    }
+    setPreviewPositions((current) => {
+      const next = { ...current };
+      for (const item of drag.items) delete next[item.deviceId];
+      return next;
+    });
     if (event.currentTarget.hasPointerCapture?.(event.pointerId)) {
       event.currentTarget.releasePointerCapture(event.pointerId);
     }
@@ -287,7 +310,9 @@ export default function PhysicalModeView({
               setInteractionError("");
               setDraggingDeviceId(deviceId);
             }}
-            onMove={(deviceId, position) => commitDeviceMove(deviceId, position)}
+            onMove={(deviceId, position) => {
+              setPreviewPositions((current) => ({ ...current, [deviceId]: position }));
+            }}
             onMoveEnd={(deviceId, position, origin) => finishDeviceDrag(deviceId, position, origin)}
             onShowCrossFloorConnections={onShowCrossFloorConnections}
           />

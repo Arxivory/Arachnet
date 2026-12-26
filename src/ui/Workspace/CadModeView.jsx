@@ -33,6 +33,7 @@ export default function CadModeView({
   floor,
   floors,
   devices,
+  deviceModels = {},
   links = [],
   importedModels = [],
   junctions = [],
@@ -163,7 +164,8 @@ export default function CadModeView({
       devicesRef.current,
       linksRef.current,
       floorsRef.current,
-      selectedDeviceId
+      selectedDeviceId,
+      deviceModels
     );
     const importedFloorModels = importedModelsRef.current
       .filter((item) => item.floorId === floor.id)
@@ -190,6 +192,7 @@ export default function CadModeView({
     setRenderError("");
   }, [
     deviceGeometryKey,
+    deviceModels,
     engineeringDetail,
     floor,
     importedGeometryKey,

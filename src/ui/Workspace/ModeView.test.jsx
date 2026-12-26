@@ -121,6 +121,33 @@ test("projects only the current imported floor model into the Physical plan", ()
   expect(canvasContext.stroke).toHaveBeenCalled();
 });
 
+test("previews Physical drags locally and commits only once when released", () => {
+  const onMoveDevice = jest.fn();
+  render(
+    <PhysicalModeView
+      floor={{ id: "floor-1", label: "Floor 1" }}
+      devices={[{ ...router, floorId: "floor-1" }]}
+      links={[]}
+      placements={{ "router-1": { floorplanPosition: [500, 300] } }}
+      onMoveDevice={onMoveDevice}
+    />
+  );
+  const node = screen.getByRole("button", { name: "Cisco 1941 network device" });
+
+  fireEvent.pointerDown(node, { button: 0, pointerId: 25, clientX: 450, clientY: 280 });
+  fireEvent.pointerMove(node, { pointerId: 25, clientX: 470, clientY: 290 });
+  expect(onMoveDevice).not.toHaveBeenCalled();
+  fireEvent.pointerUp(node, { pointerId: 25, clientX: 470, clientY: 290 });
+
+  expect(onMoveDevice).toHaveBeenCalledTimes(1);
+  expect(onMoveDevice).toHaveBeenCalledWith(
+    "router-1",
+    "floorplan-2d",
+    expect.any(Array),
+    expect.any(Array)
+  );
+});
+
 test("renders and moves Physical devices through the imported floor's world projection", () => {
   const floorId = "bim-import-floor-1";
   const floorModel = new THREE.Group();
@@ -219,6 +246,7 @@ test("asks before stacking devices dropped on another Physical device", () => {
   const node = screen.getAllByRole("button", { name: "Cisco 1941 network device" })[0];
   fireEvent.pointerDown(node, { button: 0, pointerId: 12, clientX: 450, clientY: 280 });
   fireEvent.pointerMove(node, { pointerId: 12, clientX: 585, clientY: 280 });
+  expect(onMoveDevice).not.toHaveBeenCalled();
   fireEvent.pointerUp(node, { pointerId: 12, clientX: 585, clientY: 280 });
 
   expect(screen.getByRole("dialog", { name: "Confirm stacking" })).toBeInTheDocument();
@@ -252,6 +280,7 @@ test("moves a stacked Physical group as one unit", () => {
   const stack = screen.getByRole("button", { name: "2 stacked or overlapping network devices" });
   fireEvent.pointerDown(stack, { button: 0, pointerId: 13, clientX: 450, clientY: 280 });
   fireEvent.pointerMove(stack, { pointerId: 13, clientX: 480, clientY: 300 });
+  expect(onMoveDevice).not.toHaveBeenCalled();
   fireEvent.pointerUp(stack, { pointerId: 13, clientX: 480, clientY: 300 });
 
   expect(onMoveDevice).toHaveBeenCalledWith(

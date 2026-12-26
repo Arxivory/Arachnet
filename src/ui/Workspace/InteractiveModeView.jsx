@@ -20,6 +20,7 @@ function disposeObject(object) {
 
 export default function InteractiveModeView({
   devices,
+  deviceModels = {},
   links = [],
   floors = DEMO_FLOORS,
   importedModels = [],
@@ -40,6 +41,7 @@ export default function InteractiveModeView({
   const transformControlsRef = useRef(null);
   const modelsRef = useRef([]);
   const deviceModelsRef = useRef([]);
+  const deviceAssetsRef = useRef(deviceModels);
   const linkModelRef = useRef(null);
   const framedImportKeyRef = useRef("");
   const devicesRef = useRef(devices);
@@ -51,6 +53,7 @@ export default function InteractiveModeView({
   const onTransformChangeRef = useRef(onTransformChange);
   const devicesByIdRef = useRef(new Map(devices.map((device) => [device.id, device])));
   devicesRef.current = devices;
+  deviceAssetsRef.current = deviceModels;
   linksRef.current = links;
   floorsRef.current = floors;
   importedModelsRef.current = importedModels;
@@ -201,7 +204,8 @@ export default function InteractiveModeView({
           devicesRef.current,
           [],
           currentFloors,
-          selectedDeviceId
+          selectedDeviceId,
+          deviceAssetsRef.current
         );
         const pathwayModel = createSpatialPathwayModel(
           junctionsRef.current,
@@ -242,6 +246,7 @@ export default function InteractiveModeView({
     }
   }, [
     deviceGeometryKey,
+    deviceModels,
     engineeringDetail,
     floorGeometryKey,
     importedGeometryKey,

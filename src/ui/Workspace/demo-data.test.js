@@ -1,3 +1,4 @@
+import * as THREE from "three";
 import {
   createDemoFloorModel,
   createDemoLinkModel,
@@ -33,6 +34,46 @@ test("renders spatial device transforms on their CAD objects and makes them pick
   expect(deviceObject.position.toArray()).toEqual([4, 5, 0.7]);
   expect(deviceObject.rotation.toArray()).toEqual([0.1, 0.2, 0.3, "XYZ"]);
   expect(deviceObject.scale.toArray()).toEqual([1, 1.2, 0.8]);
+});
+
+test("renders profile GLB models under the device transform with owned geometry clones", () => {
+  const sourceModel = new THREE.Group();
+  const sourceMesh = new THREE.Mesh(
+    new THREE.BoxGeometry(1, 2, 3),
+    new THREE.MeshStandardMaterial({ color: 0x123456 })
+  );
+  sourceModel.add(sourceMesh);
+  const device = {
+    id: "glb-router",
+    name: "GLB router",
+    kind: "router",
+    profileId: "isr-4331",
+    floorId: "floor-1",
+    transform: {
+      position: [4, 5, 0.7],
+      rotation: [0.1, 0.2, 0.3],
+      scale: [1, 1.2, 0.8],
+    },
+  };
+  const model = createDemoFloorModel(
+    "floor-1",
+    [device],
+    [],
+    undefined,
+    null,
+    { "isr-4331": sourceModel }
+  );
+  const deviceObject = model.children.find(({ userData }) => userData.deviceId === device.id);
+  const modelOrientation = deviceObject.children[0];
+  const renderedMesh = modelOrientation.children[0].children[0];
+
+  expect(deviceObject.position.toArray()).toEqual([4, 5, 0.7]);
+  expect(modelOrientation.rotation.x).toBeCloseTo(Math.PI / 2);
+  expect(new THREE.Vector3(0, 1, 0).applyEuler(modelOrientation.rotation).z)
+    .toBeCloseTo(1);
+  expect(renderedMesh).not.toBe(sourceMesh);
+  expect(renderedMesh.geometry).not.toBe(sourceMesh.geometry);
+  expect(renderedMesh.material).not.toBe(sourceMesh.material);
 });
 
 test("keeps per-floor cable geometry in local 3D space while clipping risers at floor bounds", () => {

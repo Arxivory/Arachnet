@@ -115,6 +115,7 @@ const DEVICE_COLORS = {
   pc: 0x16a34a,
   server: 0xea580c,
 };
+const DEVICE_MODEL_Y_UP_TO_Z_UP = Math.PI / 2;
 
 function addBox(group, x, y, z, width, depth, height, color, material = {}) {
   const mesh = new THREE.Mesh(
@@ -124,6 +125,18 @@ function addBox(group, x, y, z, width, depth, height, color, material = {}) {
   mesh.position.set(x, y, z + height / 2);
   group.add(mesh);
   return mesh;
+}
+
+function cloneDeviceModel(model) {
+  const clone = model.clone(true);
+  clone.traverse((object) => {
+    if (!object.isMesh) return;
+    object.geometry = object.geometry.clone();
+    object.material = Array.isArray(object.material)
+      ? object.material.map((material) => material.clone())
+      : object.material.clone();
+  });
+  return clone;
 }
 
 const LINK_COLORS = {
@@ -257,7 +270,8 @@ export function createDemoFloorModel(
   devices = DEMO_DEVICE_SEEDS,
   links = [],
   floors = DEMO_FLOORS,
-  selectedDeviceId = null
+  selectedDeviceId = null,
+  deviceModels = {}
 ) {
   const floor = floors.find((item) => item.id === floorId);
   if (!floor) throw new Error(`Unknown floor: ${floorId}`);
@@ -287,19 +301,27 @@ export function createDemoFloorModel(
     deviceGroup.position.set(x, y, z);
     deviceGroup.rotation.set(...rotation);
     deviceGroup.scale.set(...scale);
-    addBox(
-      deviceGroup,
-      0,
-      0,
-      0,
-      wireless ? 0.65 : 0.9,
-      wireless ? 0.65 : 0.6,
-      wireless ? 0.12 : 0.45,
-      DEVICE_COLORS[device.kind],
-      device.id === selectedDeviceId
-        ? { emissive: 0x1d4ed8, emissiveIntensity: 0.25 }
-        : {}
-    );
+    const deviceModel = deviceModels[device.profileId];
+    if (deviceModel) {
+      const modelOrientation = new THREE.Group();
+      modelOrientation.rotation.x = DEVICE_MODEL_Y_UP_TO_Z_UP;
+      modelOrientation.add(cloneDeviceModel(deviceModel));
+      deviceGroup.add(modelOrientation);
+    } else {
+      addBox(
+        deviceGroup,
+        0,
+        0,
+        0,
+        wireless ? 0.65 : 0.9,
+        wireless ? 0.65 : 0.6,
+        wireless ? 0.12 : 0.45,
+        DEVICE_COLORS[device.kind],
+        device.id === selectedDeviceId
+          ? { emissive: 0x1d4ed8, emissiveIntensity: 0.25 }
+          : {}
+      );
+    }
     group.add(deviceGroup);
   }
   addFloorCableRoutes(group, floor, links);

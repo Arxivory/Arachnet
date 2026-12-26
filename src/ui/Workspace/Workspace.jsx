@@ -31,6 +31,7 @@ export default function Workspace({
   importedModels = [],
   junctions = [],
   pathways = [],
+  engineeringDetail = false,
   pathwayEditorActive = false,
   onAddManualPathway,
   onClosePathwayEditor,
@@ -135,6 +136,7 @@ export default function Workspace({
                 importedModels={importedModels}
                 junctions={junctions}
                 pathways={pathways}
+                engineeringDetail={engineeringDetail}
                 pathwayEditorActive={pathwayEditorActive}
                 onAddManualPathway={onAddManualPathway}
                 onClosePathwayEditor={onClosePathwayEditor}
@@ -149,6 +151,7 @@ export default function Workspace({
                 importedModels={importedModels}
                 junctions={junctions}
                 pathways={pathways}
+                engineeringDetail={engineeringDetail}
                 active={viewState.mode === VIEW_MODES.INTERACTIVE}
               />
             </div>

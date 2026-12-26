@@ -36,6 +36,7 @@ export default function CadModeView({
   importedModels = [],
   junctions = [],
   pathways = [],
+  engineeringDetail = false,
   pathwayEditorActive = false,
   onAddManualPathway,
   onClosePathwayEditor,
@@ -120,7 +121,9 @@ export default function CadModeView({
     const importedFloorModels = importedModelsRef.current
       .filter((item) => item.floorId === floor.id)
       .map((item) => ({ floorId: floor.id, object3D: item.object3D.clone(true) }));
-    const pathwayModel = createSpatialPathwayModel(junctions, pathways, floor);
+    const pathwayModel = createSpatialPathwayModel(junctions, pathways, floor, {
+      engineeringDetail,
+    });
     renderer.setFloor(
       floor.id,
       [...importedFloorModels, { floorId: floor.id, object3D: model }, {
@@ -140,6 +143,7 @@ export default function CadModeView({
     setRenderError("");
   }, [
     deviceGeometryKey,
+    engineeringDetail,
     floor,
     importedGeometryKey,
     junctions,

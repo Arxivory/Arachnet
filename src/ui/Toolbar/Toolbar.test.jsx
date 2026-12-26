@@ -27,3 +27,39 @@ test("passes selected IFC files to the import workflow and reports completion", 
   );
   viewController.dispose();
 });
+
+test("shows a persistent visualization toggle only in 3D modes", () => {
+  const viewController = new ViewController({ floorId: "floor-1" });
+  const onEngineeringDetailChange = jest.fn();
+  const { rerender } = render(
+    <Toolbar
+      viewController={viewController}
+      engineeringDetail={false}
+      onEngineeringDetailChange={onEngineeringDetailChange}
+    />
+  );
+
+  expect(screen.queryByRole("button", { name: "Engineering component detail" }))
+    .not.toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole("button", { name: "3D" }));
+  const detailToggle = screen.getByRole("button", { name: "Engineering component detail" });
+  expect(detailToggle).toHaveAttribute("aria-pressed", "false");
+  fireEvent.click(detailToggle);
+  expect(onEngineeringDetailChange).toHaveBeenCalledWith(true);
+
+  rerender(
+    <Toolbar
+      viewController={viewController}
+      engineeringDetail
+      onEngineeringDetailChange={onEngineeringDetailChange}
+    />
+  );
+  expect(screen.getByRole("button", { name: "Engineering component detail" }))
+    .toHaveAttribute("aria-pressed", "true");
+
+  fireEvent.click(screen.getByRole("button", { name: "Interactive" }));
+  expect(screen.getByRole("button", { name: "Engineering component detail" }))
+    .toHaveAttribute("aria-pressed", "true");
+  viewController.dispose();
+});

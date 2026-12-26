@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { createEngineeringPathwayModel } from "./pathway-visualization";
 
 export const DEMO_FLOORS = [
   { id: "floor-1", label: "Floor 1", zMin: 0, zMax: 3.2 },
@@ -184,7 +185,15 @@ const PATHWAY_COLORS = {
   conduit: 0x64748b,
 };
 
-export function createSpatialPathwayModel(junctions = [], pathways = [], floor) {
+export function createSpatialPathwayModel(
+  junctions = [],
+  pathways = [],
+  floor,
+  { engineeringDetail = false } = {}
+) {
+  if (engineeringDetail) {
+    return createEngineeringPathwayModel(junctions, pathways, floor);
+  }
   const group = new THREE.Group();
   group.name = `${floor.label} cable pathways`;
   const visibleJunctionIds = new Set();

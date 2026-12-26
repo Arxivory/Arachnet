@@ -54,6 +54,12 @@ into one junction.
 The frontend projects sharp edges from each floor's imported GLB into its
 Physical 2D plan. GLB meshes are exported with a neutral architectural gray
 material so the geometry remains visible in the 3D CAD view.
+In 3D CAD and Interactive modes, **Component detail** toggles illustrative
+conduit couplings/elbows, tray bends/intersection plates and perforations,
+ladder-rack rungs, and supported riser conduit banks. The default remains the
+simplified pathway graph for analysis. Detailed component proportions are
+generic visual references, not manufacturer dimensions or a code-compliance
+or installation design.
 Jobs are held in memory for this single-process prototype; source IFC files are
 deleted after processing, while generated artifacts remain under the data
 directory. A process restart clears job status; persistent job storage is a

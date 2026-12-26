@@ -34,6 +34,8 @@ export default function Toolbar({
   onRouteCables = async () => ({ routedCount: 0 }),
   onDrawPathway = () => {},
   pathwayReadiness = { available: true, routeablePathwayCount: 0 },
+  engineeringDetail = false,
+  onEngineeringDetailChange = () => {},
 }) {
   const viewState = useViewState(viewController);
   const fileInputRef = useRef(null);
@@ -216,6 +218,18 @@ export default function Toolbar({
 
       <div className="toolbar-group ml-auto">
         <div className="toolbar-row">
+          {(viewState.mode === VIEW_MODES.CAD || viewState.mode === VIEW_MODES.INTERACTIVE) && (
+            <button
+              className={`toolbar-btn${engineeringDetail ? " active" : ""}`}
+              type="button"
+              aria-label="Engineering component detail"
+              aria-pressed={engineeringDetail}
+              title="Illustrative component geometry with generic proportions; not a code-compliance model."
+              onClick={() => onEngineeringDetailChange(!engineeringDetail)}
+            >
+              <Box size={16} /> Component detail
+            </button>
+          )}
           {viewState.mode === VIEW_MODES.CAD && viewState.floorId && (
             <button
               className="toolbar-btn"

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { ViewController } from "../../core/rendering-engine";
 import Toolbar from "../Toolbar/Toolbar";
 import Workspace from "./Workspace";
@@ -19,8 +19,19 @@ jest.mock("./LogicalModeView", () => (props) => (
   </>
 ));
 jest.mock("./PhysicalModeView", () => () => <div>Physical floorplan canvas</div>);
-jest.mock("./CadModeView", () => () => <div>3D CAD canvas</div>);
-jest.mock("./InteractiveModeView", () => () => <div>Interactive building canvas</div>);
+jest.mock("./CadModeView", () => (props) => (
+  <div data-testid="cad-canvas" data-engineering-detail={String(props.engineeringDetail)}>
+    3D CAD canvas
+  </div>
+));
+jest.mock("./InteractiveModeView", () => (props) => (
+  <div
+    data-testid="interactive-canvas"
+    data-engineering-detail={String(props.engineeringDetail)}
+  >
+    Interactive building canvas
+  </div>
+));
 
 function renderWorkspace() {
   const controller = new ViewController({ floorId: "floor-1" });
@@ -71,6 +82,21 @@ describe("rendering workspace UI", () => {
     fireEvent.click(screen.getByRole("button", { name: "3D" }));
     expect(screen.getByText("3D CAD canvas")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Pan" })).not.toBeInTheDocument();
+  });
+
+  test("passes engineering-detail preference to both 3D renderers", () => {
+    const controller = new ViewController({ floorId: "floor-1" });
+    render(
+      <Workspace
+        viewController={controller}
+        engineeringDetail
+      />
+    );
+
+    expect(screen.getByTestId("cad-canvas")).toHaveAttribute("data-engineering-detail", "true");
+    act(() => controller.setMode("interactive"));
+    expect(screen.getByTestId("interactive-canvas"))
+      .toHaveAttribute("data-engineering-detail", "true");
   });
 
   test("floor selection is available for floor modes and remembered after Interactive", () => {

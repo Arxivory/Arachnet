@@ -24,6 +24,7 @@ export default function InteractiveModeView({
   importedModels = [],
   junctions = [],
   pathways = [],
+  engineeringDetail = false,
   active = false,
 }) {
   const canvasRef = useRef(null);
@@ -148,7 +149,8 @@ export default function InteractiveModeView({
         const pathwayModel = createSpatialPathwayModel(
           junctionsRef.current,
           pathwaysRef.current,
-          floor
+          floor,
+          { engineeringDetail }
         );
         content.add(model, pathwayModel);
         return { content, owned: [model, pathwayModel] };
@@ -182,6 +184,7 @@ export default function InteractiveModeView({
     }
   }, [
     deviceGeometryKey,
+    engineeringDetail,
     floorGeometryKey,
     importedGeometryKey,
     linkGeometryKey,

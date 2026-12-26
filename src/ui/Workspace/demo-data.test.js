@@ -1,8 +1,10 @@
 import {
   createDemoFloorModel,
   createDemoLinkModel,
+  createSpatialPathwayModel,
   DEMO_DEVICE_SEEDS,
   DEMO_FLOORPLAN_PIXELS_PER_METER,
+  DEMO_FLOORS,
 } from "./demo-data";
 
 test("demo floorplan and CAD placements share identical horizontal coordinates", () => {
@@ -59,4 +61,120 @@ test("retains complete global coordinates for multi-floor interactive cable path
     4, 1, 6.1,
   ]);
   expect(cable.material.color.getHex()).toBe(0x94a3b8);
+});
+
+test("keeps schematic cable pathway lines as the default visualization", () => {
+  const model = createSpatialPathwayModel([], [{
+    id: "tray-1",
+    floorId: "floor-1",
+    conduitType: "metal-tray",
+    start: [0, 0, 2],
+    end: [2, 0, 2],
+    startJunctionId: "a",
+    endJunctionId: "b",
+  }], DEMO_FLOORS[0]);
+
+  expect(model.children).toHaveLength(1);
+  expect(model.children[0].isLine).toBe(true);
+});
+
+test("renders tray bends/intersections and ladder rack with engineering-style fittings", () => {
+  const junctions = [
+    { id: "a", position: [0, 0, 2] },
+    { id: "b", position: [2, 0, 2] },
+    { id: "c", position: [2, 2, 2] },
+    { id: "d", position: [2, -2, 2] },
+  ];
+  const model = createSpatialPathwayModel(junctions, [
+    {
+      id: "tray-a",
+      floorId: "floor-1",
+      conduitType: "metal-tray",
+      start: junctions[0].position,
+      end: junctions[1].position,
+      startJunctionId: "a",
+      endJunctionId: "b",
+    },
+    {
+      id: "tray-b",
+      floorId: "floor-1",
+      conduitType: "metal-tray",
+      start: junctions[1].position,
+      end: junctions[2].position,
+      startJunctionId: "b",
+      endJunctionId: "c",
+    },
+    {
+      id: "tray-c",
+      floorId: "floor-1",
+      conduitType: "metal-tray",
+      start: junctions[1].position,
+      end: junctions[3].position,
+      startJunctionId: "b",
+      endJunctionId: "d",
+    },
+    {
+      id: "ladder",
+      floorId: "floor-1",
+      conduitType: "ladder-rack",
+      start: [0, 3, 2],
+      end: [1, 3, 2],
+      startJunctionId: "e",
+      endJunctionId: "f",
+    },
+  ], DEMO_FLOORS[0], { engineeringDetail: true });
+  const names = [];
+  model.traverse((object) => names.push(object.name));
+
+  expect(names).toContain("tray-bottom");
+  expect(names).toContain("tray-perforation");
+  expect(names).toContain("tray-intersection-fitting");
+  expect(names).toContain("fitting-fastener");
+  expect(names).toContain("ladder-side-rail");
+  expect(names).toContain("ladder-rung");
+});
+
+test("renders couplings, elbows, and supported parallel conduits for pipe and riser runs", () => {
+  const junctions = [
+    { id: "a", position: [0, 0, 2] },
+    { id: "b", position: [1, 0, 2] },
+    { id: "c", position: [1, 1, 2] },
+  ];
+  const model = createSpatialPathwayModel(junctions, [
+    {
+      id: "pipe-a",
+      floorId: "floor-1",
+      conduitType: "metal-conduit",
+      start: junctions[0].position,
+      end: junctions[1].position,
+      startJunctionId: "a",
+      endJunctionId: "b",
+    },
+    {
+      id: "pipe-b",
+      floorId: "floor-1",
+      conduitType: "metal-conduit",
+      start: junctions[1].position,
+      end: junctions[2].position,
+      startJunctionId: "b",
+      endJunctionId: "c",
+    },
+    {
+      id: "riser",
+      floorId: "floor-1",
+      conduitType: "riser",
+      start: [3, 3, 0],
+      end: [3, 3, 3],
+      startJunctionId: "d",
+      endJunctionId: "e",
+    },
+  ], DEMO_FLOORS[0], { engineeringDetail: true });
+  const names = [];
+  model.traverse((object) => names.push(object.name));
+
+  expect(names.filter((name) => name === "conduit-body")).toHaveLength(2);
+  expect(names.filter((name) => name === "conduit-coupling")).toHaveLength(4);
+  expect(names).toContain("conduit-elbow-fitting");
+  expect(names.filter((name) => name === "riser-conduit")).toHaveLength(3);
+  expect(names).toContain("riser-support");
 });

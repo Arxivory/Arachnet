@@ -36,6 +36,7 @@ export default function App() {
   const [interactionMode, setInteractionMode] = useState("select");
   const [importedModels, setImportedModels] = useState([]);
   const [pathwayEditorActive, setPathwayEditorActive] = useState(false);
+  const [engineeringDetail, setEngineeringDetail] = useState(false);
 
   async function importBim(file, { signal, onJobUpdate } = {}) {
     const result = await pythonServices.bimIngestion.uploadIfc(file, { signal, onJobUpdate });
@@ -130,6 +131,8 @@ export default function App() {
         onDrawPathway={openPathwayEditor}
         onClosePathwayEditor={() => setPathwayEditorActive(false)}
         pathwayReadiness={stateManager.getPathwayReadiness(viewState.floorId)}
+        engineeringDetail={engineeringDetail}
+        onEngineeringDetailChange={setEngineeringDetail}
       />
       <div className="main-layout">
         <ObjectLibrary/>
@@ -143,6 +146,7 @@ export default function App() {
             importedModels={importedModels}
             junctions={applicationState.junctions}
             pathways={applicationState.pathways}
+            engineeringDetail={engineeringDetail}
             pathwayEditorActive={pathwayEditorActive}
             placements={applicationState.placements}
             selectedDeviceId={applicationState.selectedDeviceId}

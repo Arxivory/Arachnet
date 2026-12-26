@@ -399,11 +399,17 @@ export class ApplicationStateManager {
           sourceImport.floors.some((importedFloor) => importedFloor.id === floor.id)
         )
         : this.floors.filter((floor) => !floor.isBimImported);
+      const selectedFloor = this.floorById.get(pathway.floorId);
       pathwayFloors.sort((left, right) => right.zMin - left.zMin);
       const nodeIds = pathway.points.map((position, index) => {
-        const pointFloor = pathwayFloors.find((floor) =>
-          position[2] >= floor.zMin && position[2] <= floor.zMax
-        );
+        const pointFloor = pathway.conduitType !== "riser"
+          ? null
+          : index === 0 && selectedFloor.zMin <= position[2] &&
+            position[2] <= selectedFloor.zMax
+            ? selectedFloor
+            : pathwayFloors.find((floor) =>
+              position[2] >= floor.zMin && position[2] <= floor.zMax
+            );
         const floorId = pointFloor?.id ?? pathway.floorId;
         const existing = junctions.find((junction) =>
           junction.floorId === floorId &&
@@ -428,10 +434,16 @@ export class ApplicationStateManager {
         });
         return id;
       });
+      const junctionById = new Map(junctions.map((junction) => [junction.id, junction]));
       for (let index = 0; index < pathway.points.length - 1; index += 1) {
+        const startJunction = junctionById.get(nodeIds[index]);
+        const endJunction = junctionById.get(nodeIds[index + 1]);
+        const segmentFloorId = startJunction.floorId === endJunction.floorId
+          ? startJunction.floorId
+          : pathway.floorId;
         segments.push({
           id: `${pathway.id}:segment-${index + 1}`,
-          floorId: pathway.floorId,
+          floorId: segmentFloorId,
           startJunctionId: nodeIds[index],
           endJunctionId: nodeIds[index + 1],
           conduitType: pathway.conduitType,
@@ -473,7 +485,10 @@ export class ApplicationStateManager {
 
   getPathwayReadiness(floorId = null) {
     const segments = [...this.conduitRouter.segments.values()].filter((segment) =>
-      floorId === null || segment.floorId === floorId
+      floorId === null ||
+      segment.floorId === floorId ||
+      this.conduitRouter.junctions.get(segment.startJunctionId)?.floorId === floorId ||
+      this.conduitRouter.junctions.get(segment.endJunctionId)?.floorId === floorId
     );
     const routeablePathwayCount = segments.filter((segment) =>
       Number.isFinite(segment.capacityMm2)

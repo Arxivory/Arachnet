@@ -122,9 +122,9 @@ html,
 
 .pathway-editor {
   position: absolute;
-  top: 14px;
-  right: 14px;
-  z-index: 4;
+  top: 54px;
+  left: 14px;
+  z-index: 12;
   display: flex;
   width: min(290px, calc(100% - 28px));
   flex-direction: column;

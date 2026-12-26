@@ -128,6 +128,91 @@ describe("ApplicationStateManager", () => {
     expect(state.getSnapshot().pathwayReadiness).toMatchObject({ available: true });
   });
 
+  test("keeps a manual pathway and its junctions on the selected floor at shared elevations", () => {
+    const state = new ApplicationStateManager({ seedDemoTopology: false });
+    state.addBimImport({
+      id: "import-1",
+      sourceFilename: "building.ifc",
+      floors: [
+        {
+          id: "bim-floor-1",
+          sourceFloorId: "floor-guid-1",
+          label: "Level 1",
+          zMin: 0,
+          zMax: 3.2,
+        },
+        {
+          id: "bim-floor-2",
+          sourceFloorId: "floor-guid-2",
+          label: "Level 2",
+          zMin: 3.2,
+          zMax: 6.4,
+        },
+      ],
+      graph: { nodes: [], edges: [] },
+    });
+
+    state.addManualPathway({
+      floorId: "bim-floor-1",
+      points: [[3, 3, 3.2], [5, 3, 3.2]],
+      conduitType: "metal-tray",
+      capacityMm2: 1000,
+    });
+    const first = state.addDeviceFromProfile("generic-desktop-pc", "bim-floor-1");
+    const second = state.addDeviceFromProfile("generic-desktop-pc", "bim-floor-1");
+    state.connectEthernet(
+      [...first.ports.values()][0].id,
+      [...second.ports.values()][0].id,
+      { autoRoute: false }
+    );
+
+    expect([...state.conduitRouter.junctions.values()]
+      .filter(({ floorId }) => floorId === "bim-floor-1")).toHaveLength(2);
+    expect(state.routeCables({ floorId: "bim-floor-1" }))
+      .toMatchObject({ routedCount: 1 });
+  });
+
+  test("reports a manually drawn riser as available from each connected floor", () => {
+    const state = new ApplicationStateManager({ seedDemoTopology: false });
+    state.addBimImport({
+      id: "import-1",
+      sourceFilename: "building.ifc",
+      floors: [
+        {
+          id: "bim-floor-1",
+          sourceFloorId: "floor-guid-1",
+          label: "Level 1",
+          zMin: 0,
+          zMax: 3.2,
+        },
+        {
+          id: "bim-floor-2",
+          sourceFloorId: "floor-guid-2",
+          label: "Level 2",
+          zMin: 3.2,
+          zMax: 6.4,
+        },
+      ],
+      graph: { nodes: [], edges: [] },
+    });
+
+    state.addManualPathway({
+      floorId: "bim-floor-1",
+      points: [[2, 2, 2.9], [2, 2, 3.5]],
+      conduitType: "riser",
+      capacityMm2: 1000,
+    });
+
+    expect(state.getPathwayReadiness("bim-floor-1")).toMatchObject({
+      routeablePathwayCount: 1,
+      available: true,
+    });
+    expect(state.getPathwayReadiness("bim-floor-2")).toMatchObject({
+      routeablePathwayCount: 1,
+      available: true,
+    });
+  });
+
   test("requires measured area and enforces the pathway fill ceiling", () => {
     const state = new ApplicationStateManager({ seedDemoTopology: false });
     expect(() => state.addManualPathway({

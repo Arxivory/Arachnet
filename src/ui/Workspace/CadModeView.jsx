@@ -219,7 +219,7 @@ export default function CadModeView({
     setEditorError("");
   }
 
-  function finishPathway() {
+  function savePathway() {
     try {
       onAddManualPathway?.({
         floorId: floor.id,
@@ -230,9 +230,18 @@ export default function CadModeView({
       });
       setDraftPoints([]);
       setEditorError("");
+      return true;
     } catch (error) {
       setEditorError(error.message);
+      return false;
     }
+  }
+
+  function finishEditing() {
+    if (draftPoints.length >= 2 && !savePathway()) return;
+    setDraftPoints([]);
+    setEditorError("");
+    onClosePathwayEditor?.();
   }
 
   return (
@@ -277,18 +286,21 @@ export default function CadModeView({
               onChange={(event) => setDrawElevation(Number(event.target.value))}
             />
           </label>
-          <p>Click the 3D view to add junctions. Change elevation between clicks for risers.</p>
+          <p>
+            Click to add junctions and change elevation for risers. Save pathway adds it to the graph;
+            Done saves any current draft and closes the editor.
+          </p>
           <div className="pathway-editor-actions">
             <button type="button" onClick={() => setDraftPoints((points) => points.slice(0, -1))}>
               Undo point
             </button>
-            <button type="button" onClick={finishPathway} disabled={draftPoints.length < 2}>
+            <button type="button" onClick={savePathway} disabled={draftPoints.length < 2}>
               Save pathway
             </button>
             <button type="button" onClick={() => setDraftPoints([])}>
               Clear
             </button>
-            <button type="button" onClick={onClosePathwayEditor}>
+            <button type="button" onClick={finishEditing}>
               Done
             </button>
           </div>

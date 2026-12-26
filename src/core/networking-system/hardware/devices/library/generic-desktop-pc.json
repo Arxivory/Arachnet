@@ -22,5 +22,6 @@
   ],
   "profileNotes": [
     "Generic simulation template with one wired Ethernet interface, not a vendor or SKU specification."
-  ]
+  ],
+  "model3D": "objects/devices/endpoints/generic-desktop-pc.glb"
 }

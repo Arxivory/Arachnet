@@ -30,5 +30,6 @@
   "profileNotes": [
     "Generic simulation template, not a vendor or SKU specification.",
     "Wireless association and RF behavior are not emulated."
-  ]
+  ],
+  "model3D": "objects/devices/wireless/generic-access-point.glb"
 }

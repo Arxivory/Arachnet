@@ -44,5 +44,6 @@
     "The profile models the three embedded Gigabit Ethernet interfaces only.",
     "The optional NIM modules, service performance, and license-dependent features are not emulated."
   ],
-  "source": "https://www.cisco.com/c/en/us/products/routers/4000-series-integrated-services-routers-isr/index.html"
+  "source": "https://www.cisco.com/c/en/us/products/routers/4000-series-integrated-services-routers-isr/index.html",
+  "model3D": "objects/devices/routers/isr-4331.glb"
 }

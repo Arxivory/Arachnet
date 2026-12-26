@@ -33,5 +33,6 @@
     "The profile models the two embedded Gigabit Ethernet interfaces only.",
     "The 1941W integrated wireless AP, console/auxiliary ports, EHWIC modules, and license-dependent features are not emulated."
   ],
-  "source": "https://www.cisco.com/c/en/us/products/collateral/routers/1900-series-integrated-services-routers-isr/data_sheet_c78_556319.html"
+  "source": "https://www.cisco.com/c/en/us/products/collateral/routers/1900-series-integrated-services-routers-isr/data_sheet_c78_556319.html",
+  "model3D": "objects/devices/routers/cisco-1941.glb"
 }

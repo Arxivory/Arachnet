@@ -38,5 +38,6 @@
     "Stacking hardware and behavior are not emulated.",
     "The device supports Layer 3 features, but the current switch engine only emulates Layer 2 forwarding."
   ],
-  "source": "https://www.cisco.com/c/en/us/products/collateral/switches/catalyst-9300-series-switches/nb-06-cat9300-ser-data-sheet-cte-en.html"
+  "source": "https://www.cisco.com/c/en/us/products/collateral/switches/catalyst-9300-series-switches/nb-06-cat9300-ser-data-sheet-cte-en.html",
+  "model3D": "objects/devices/switches/catalyst-9300-48t.glb"
 }

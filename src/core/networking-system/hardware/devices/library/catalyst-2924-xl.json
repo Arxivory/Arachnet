@@ -28,5 +28,6 @@
     "The catalog models the 24-port Fast Ethernet copper access ports only.",
     "Optional expansion hardware and console/management connections are not modeled."
   ],
-  "source": "https://www.cisco.com/c/en/us/products/switches/catalyst-2900-series-xl-switches/index.html"
+  "source": "https://www.cisco.com/c/en/us/products/switches/catalyst-2900-series-xl-switches/index.html",
+  "model3D": "objects/devices/switches/catalyst-2924-xl.glb"
 }

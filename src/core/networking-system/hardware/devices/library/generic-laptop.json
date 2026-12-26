@@ -23,5 +23,6 @@
   ],
   "profileNotes": [
     "Generic simulation template with wired Ethernet inventory; wireless behavior is not emulated."
-  ]
+  ],
+  "model3D": "objects/devices/endpoints/generic-laptop.glb"
 }

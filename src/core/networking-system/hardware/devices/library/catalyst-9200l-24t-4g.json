@@ -41,5 +41,6 @@
     "The listed 80 Gbps is the family datasheet stacking bandwidth; stacking is not emulated.",
     "The device supports Layer 3 features, but the current switch engine only emulates Layer 2 forwarding."
   ],
-  "source": "https://www.cisco.com/c/en/us/products/collateral/switches/catalyst-9200-series-switches/nb-06-cat9200-ser-data-sheet-cte-en.html"
+  "source": "https://www.cisco.com/c/en/us/products/collateral/switches/catalyst-9200-series-switches/nb-06-cat9200-ser-data-sheet-cte-en.html",
+  "model3D": "objects/devices/switches/catalyst-9200l-24t-4g.glb"
 }

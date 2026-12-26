@@ -88,15 +88,15 @@ export function createDemoConduitNetwork(floors = DEMO_FLOORS) {
 }
 
 export const DEMO_DEVICE_SEEDS = [
-  { id: "core-sw", name: "Core switch", kind: "switch", floorId: "floor-1", floorplanPosition: [200, 300], position: [4, 6, 0.4] },
-  { id: "edge-rtr", name: "Edge router", kind: "router", floorId: "floor-1", floorplanPosition: [500, 400], position: [10, 8, 0.4] },
-  { id: "ap-1", name: "Access point", kind: "wireless-ap", floorId: "floor-1", floorplanPosition: [750, 200], position: [15, 4, 2.8] },
-  { id: "sw-2", name: "Access switch", kind: "switch", floorId: "floor-2", floorplanPosition: [250, 400], position: [5, 8, 0.4] },
-  { id: "ap-2", name: "Access point", kind: "wireless-ap", floorId: "floor-2", floorplanPosition: [700, 300], position: [14, 6, 2.8] },
-  { id: "pc-2", name: "Workstation", kind: "pc", floorId: "floor-2", floorplanPosition: [800, 150], position: [16, 3, 0.4] },
-  { id: "sw-3", name: "Access switch", kind: "switch", floorId: "floor-3", floorplanPosition: [250, 300], position: [5, 6, 0.4] },
-  { id: "server-3", name: "Server", kind: "server", floorId: "floor-3", floorplanPosition: [700, 400], position: [14, 8, 0.4] },
-  { id: "ap-3", name: "Access point", kind: "wireless-ap", floorId: "floor-3", floorplanPosition: [750, 150], position: [15, 3, 2.8] },
+  { id: "core-sw", name: "Core switch", kind: "switch", floorId: "floor-1", floorplanPosition: [212, 300], position: [4, 6, 0.4] },
+  { id: "edge-rtr", name: "Edge router", kind: "router", floorId: "floor-1", floorplanPosition: [500, 204], position: [10, 8, 0.4] },
+  { id: "ap-1", name: "Access point", kind: "wireless-ap", floorId: "floor-1", floorplanPosition: [740, 396], position: [15, 4, 2.8] },
+  { id: "sw-2", name: "Access switch", kind: "switch", floorId: "floor-2", floorplanPosition: [260, 204], position: [5, 8, 0.4] },
+  { id: "ap-2", name: "Access point", kind: "wireless-ap", floorId: "floor-2", floorplanPosition: [692, 300], position: [14, 6, 2.8] },
+  { id: "pc-2", name: "Workstation", kind: "pc", floorId: "floor-2", floorplanPosition: [788, 444], position: [16, 3, 0.4] },
+  { id: "sw-3", name: "Access switch", kind: "switch", floorId: "floor-3", floorplanPosition: [260, 300], position: [5, 6, 0.4] },
+  { id: "server-3", name: "Server", kind: "server", floorId: "floor-3", floorplanPosition: [692, 204], position: [14, 8, 0.4] },
+  { id: "ap-3", name: "Access point", kind: "wireless-ap", floorId: "floor-3", floorplanPosition: [740, 444], position: [15, 3, 2.8] },
 ];
 
 export const DEMO_LINK_SEEDS = [

@@ -33,8 +33,8 @@ function IntegrationHarness() {
         placements={state.placements}
         selectedDeviceId={state.selectedDeviceId}
         onSelectDevice={(deviceId) => stateManager.selectDevice(deviceId)}
-        onMoveDevice={(deviceId, coordinateSpace, position) =>
-          stateManager.moveDeviceInView(deviceId, coordinateSpace, position)}
+        onMoveDevice={(deviceId, coordinateSpace, position, spatialPosition) =>
+          stateManager.moveDeviceInView(deviceId, coordinateSpace, position, spatialPosition)}
         onAddDevice={(profileId, placement) =>
           stateManager.addDeviceFromProfile(profileId, DEMO_FLOORS[0].id, placement)}
       />

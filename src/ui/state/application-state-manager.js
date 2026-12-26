@@ -221,10 +221,10 @@ export class ApplicationStateManager {
         : [];
       const portA = this.networkManager.findPort(link.portAId);
       const portB = this.networkManager.findPort(link.portBId);
-      const planarLengthMeters = floorplanPoints.length === 2
+      const planarLengthMeters = floorId
         ? Math.hypot(
-          (positionB[0] - positionA[0]) / DEMO_FLOORPLAN_PIXELS_PER_METER,
-          (positionB[1] - positionA[1]) / DEMO_FLOORPLAN_PIXELS_PER_METER
+          deviceB.transform.position[0] - deviceA.transform.position[0],
+          deviceB.transform.position[1] - deviceA.transform.position[1]
         )
         : null;
       const maxConduitFillRatio = link.conduitSegmentIds.length > 0
@@ -721,6 +721,9 @@ export class ApplicationStateManager {
     const logicalPosition = placement.logicalPosition
       ? validateViewPosition(placement.logicalPosition, "Logical placement")
       : null;
+    const explicitSpatialPosition = placement.spatialPosition
+      ? validateTransformVector(placement.spatialPosition, "Spatial placement")
+      : null;
     const number = this.nextDeviceNumber;
     const id = `device-${number}`;
     this.nextDeviceNumber += 1;
@@ -730,13 +733,13 @@ export class ApplicationStateManager {
       ? `${profile.model} ${existingModelCount + 1}`
       : profile.model;
     const fallbackPosition = this.nextSpatialPosition(floorId);
-    const spatialPosition = floorplanPosition
+    const spatialPosition = explicitSpatialPosition ?? (floorplanPosition
       ? [
         floorplanPosition[0] / DEMO_FLOORPLAN_PIXELS_PER_METER,
         floorplanPosition[1] / DEMO_FLOORPLAN_PIXELS_PER_METER,
         fallbackPosition[2],
       ]
-      : fallbackPosition;
+      : fallbackPosition);
     const device = createInstance(profileId, {
       id,
       name,
@@ -769,7 +772,7 @@ export class ApplicationStateManager {
     return [3 + (count % 4) * 4, 3 + Math.floor(count / 4) * 3, 0.4];
   }
 
-  moveDeviceInView(deviceId, coordinateSpace, position) {
+  moveDeviceInView(deviceId, coordinateSpace, position, spatialPosition = null) {
     const device = this.networkManager.topology.devices.get(deviceId);
     const placement = this.placements.get(deviceId);
     if (!device || !placement) throw new Error(`Unknown network device: ${deviceId}`);
@@ -783,11 +786,17 @@ export class ApplicationStateManager {
     if (coordinateSpace === "logical-2d") {
       placement.logicalPosition = [...position];
     } else {
+      const nextSpatialPosition = spatialPosition
+        ? validateViewPosition(spatialPosition, "Spatial placement")
+        : [
+          position[0] / DEMO_FLOORPLAN_PIXELS_PER_METER,
+          position[1] / DEMO_FLOORPLAN_PIXELS_PER_METER,
+        ];
       const previousPosition = [...device.transform.position];
       const previousFloorplanPosition = [...placement.floorplanPosition];
       placement.floorplanPosition = [...position];
-      device.transform.position[0] = position[0] / DEMO_FLOORPLAN_PIXELS_PER_METER;
-      device.transform.position[1] = position[1] / DEMO_FLOORPLAN_PIXELS_PER_METER;
+      device.transform.position[0] = nextSpatialPosition[0];
+      device.transform.position[1] = nextSpatialPosition[1];
       let routingWarning = null;
       try {
         this.rerouteLinksForDevice(deviceId);

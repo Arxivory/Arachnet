@@ -153,8 +153,8 @@ export default function App() {
             selectedDeviceId={applicationState.selectedDeviceId}
             gizmoMode={gizmoMode}
             onSelectDevice={(deviceId) => stateManager.selectDevice(deviceId)}
-            onMoveDevice={(deviceId, coordinateSpace, position) =>
-              stateManager.moveDeviceInView(deviceId, coordinateSpace, position)}
+            onMoveDevice={(deviceId, coordinateSpace, position, spatialPosition) =>
+              stateManager.moveDeviceInView(deviceId, coordinateSpace, position, spatialPosition)}
             onTransformChange={(deviceId, transform) =>
               stateManager.setDeviceTransform(deviceId, transform)}
             onAddDevice={(profileId, floorId, placement) =>

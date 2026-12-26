@@ -3,16 +3,15 @@ import {
   createDemoLinkModel,
   createSpatialPathwayModel,
   DEMO_DEVICE_SEEDS,
-  DEMO_FLOORPLAN_PIXELS_PER_METER,
   DEMO_FLOORS,
 } from "./demo-data";
 
-test("demo floorplan and CAD placements share identical horizontal coordinates", () => {
+test("demo floorplan placements use the same inverted world-Y axis as the plan projection", () => {
   for (const device of DEMO_DEVICE_SEEDS) {
-    expect(device.floorplanPosition[0] / DEMO_FLOORPLAN_PIXELS_PER_METER)
-      .toBe(device.position[0]);
-    expect(device.floorplanPosition[1] / DEMO_FLOORPLAN_PIXELS_PER_METER)
-      .toBe(device.position[1]);
+    expect(device.floorplanPosition[0])
+      .toBeCloseTo(20 + device.position[0] * 48);
+    expect(device.floorplanPosition[1])
+      .toBeCloseTo(588 - device.position[1] * 48);
   }
 });
 

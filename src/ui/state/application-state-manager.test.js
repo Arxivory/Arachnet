@@ -335,6 +335,19 @@ describe("ApplicationStateManager", () => {
     });
   });
 
+  test("uses the floor-plan inverse projection for Physical drag coordinates", () => {
+    const state = new ApplicationStateManager({ seedDemoTopology: false });
+    const device = state.addDeviceFromProfile("isr-4331", "floor-1", {
+      floorplanPosition: [400, 300],
+      spatialPosition: [8, 6, 0.4],
+    });
+
+    state.moveDeviceInView(device.id, "floorplan-2d", [650, 180], [13, 8.5]);
+
+    expect(device.transform.position).toEqual([13, 8.5, 0.4]);
+    expect(state.getSnapshot().placements[device.id].floorplanPosition).toEqual([650, 180]);
+  });
+
   test("rejects non-positive device scales", () => {
     const state = new ApplicationStateManager({ seedDemoTopology: false });
     const device = state.addDeviceFromProfile("isr-4331", "floor-1");

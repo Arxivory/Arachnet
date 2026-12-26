@@ -35,6 +35,7 @@ export default function InteractiveModeView({
   const canvasRef = useRef(null);
   const rendererRef = useRef(null);
   const worldRef = useRef(null);
+  const resizeRef = useRef(null);
   const controllerRef = useRef(null);
   const transformControlsRef = useRef(null);
   const modelsRef = useRef([]);
@@ -140,6 +141,7 @@ export default function InteractiveModeView({
         world.camera.aspect = width / height;
         world.camera.updateProjectionMatrix();
       };
+      resizeRef.current = resize;
       resize();
       resizeObserver = typeof ResizeObserver === "undefined"
         ? null
@@ -152,6 +154,7 @@ export default function InteractiveModeView({
       rendererRef.current = null;
       worldRef.current?.dispose();
       worldRef.current = null;
+      resizeRef.current = null;
       setRenderError(error.message);
     }
 
@@ -174,6 +177,7 @@ export default function InteractiveModeView({
       rendererRef.current = null;
       worldRef.current = null;
       controllerRef.current = null;
+      resizeRef.current = null;
       resizeObserver?.disconnect();
       if (resize) window.removeEventListener("resize", resize);
     };
@@ -268,7 +272,9 @@ export default function InteractiveModeView({
     const controller = controllerRef.current;
     let frameId;
     try {
+      resizeRef.current?.();
       controller.start(world.camera, canvas);
+      world.render();
       const clock = new THREE.Clock();
       const animate = () => {
         frameId = window.requestAnimationFrame(animate);

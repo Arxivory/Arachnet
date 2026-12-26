@@ -121,6 +121,42 @@ test("projects only the current imported floor model into the Physical plan", ()
   expect(canvasContext.stroke).toHaveBeenCalled();
 });
 
+test("renders and moves Physical devices through the imported floor's world projection", () => {
+  const floorId = "bim-import-floor-1";
+  const floorModel = new THREE.Group();
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(20, 10, 3));
+  mesh.position.set(15, 7, 1.5);
+  floorModel.add(mesh);
+  const onMoveDevice = jest.fn();
+  const device = {
+    ...router,
+    floorId,
+    transform: { position: [15, 7, 0.4] },
+  };
+  const { container } = render(
+    <PhysicalModeView
+      floor={{ id: floorId, label: "Imported Level 1", isBimImported: true }}
+      devices={[device]}
+      links={[]}
+      importedModels={[{ floorId, object3D: floorModel }]}
+      onMoveDevice={onMoveDevice}
+    />
+  );
+
+  const node = screen.getByRole("button", { name: "Cisco 1941 network device" });
+  const nodeContainer = node.parentElement;
+  expect(Number.parseFloat(nodeContainer.style.left)).toBeCloseTo(450);
+  expect(Number.parseFloat(nodeContainer.style.top)).toBeCloseTo(280);
+
+  fireEvent.pointerDown(node, { button: 0, pointerId: 24, clientX: 450, clientY: 280 });
+  fireEvent.pointerMove(node, { pointerId: 24, clientX: 495, clientY: 320 });
+  fireEvent.pointerUp(node, { pointerId: 24, clientX: 495, clientY: 320 });
+
+  const [, , , spatialPosition] = onMoveDevice.mock.calls.at(-1);
+  expect(spatialPosition[0]).toBeCloseTo(5 + (550 - 12) / 48.8);
+  expect(spatialPosition[1]).toBeCloseTo(12 - (342.857142857 - 56) / 48.8);
+});
+
 test("groups overlapping Physical devices and lets the user inspect and select each one", () => {
   const devices = [
     { ...router, id: "router-1", name: "Router One", floorId: "floor-1" },
@@ -150,7 +186,12 @@ test("groups overlapping Physical devices and lets the user inspect and select e
   expect(screen.getByRole("dialog", { name: "Overlapping devices" })).toBeInTheDocument();
   expect(screen.getByText(/Switch One · Gi0\/1/)).toBeInTheDocument();
   fireEvent.click(screen.getAllByRole("button", { name: "Unstack device" })[0]);
-  expect(onMoveDevice).toHaveBeenCalledWith("router-1", "floorplan-2d", expect.any(Array));
+  expect(onMoveDevice).toHaveBeenCalledWith(
+    "router-1",
+    "floorplan-2d",
+    expect.any(Array),
+    expect.any(Array)
+  );
   fireEvent.click(screen.getByRole("button", { name: /Router One/ }));
 
   expect(onSelectDevice).toHaveBeenCalledWith("router-1");
@@ -182,7 +223,12 @@ test("asks before stacking devices dropped on another Physical device", () => {
 
   expect(screen.getByRole("dialog", { name: "Confirm stacking" })).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Stack devices" }));
-  expect(onMoveDevice).toHaveBeenLastCalledWith("router-1", "floorplan-2d", [650, 300]);
+  expect(onMoveDevice).toHaveBeenLastCalledWith(
+    "router-1",
+    "floorplan-2d",
+    [650, 300],
+    [13.125, 6]
+  );
 });
 
 test("moves a stacked Physical group as one unit", () => {
@@ -208,8 +254,18 @@ test("moves a stacked Physical group as one unit", () => {
   fireEvent.pointerMove(stack, { pointerId: 13, clientX: 480, clientY: 300 });
   fireEvent.pointerUp(stack, { pointerId: 13, clientX: 480, clientY: 300 });
 
-  expect(onMoveDevice).toHaveBeenCalledWith("router-1", "floorplan-2d", expect.any(Array));
-  expect(onMoveDevice).toHaveBeenCalledWith("switch-1", "floorplan-2d", expect.any(Array));
+  expect(onMoveDevice).toHaveBeenCalledWith(
+    "router-1",
+    "floorplan-2d",
+    expect.any(Array),
+    expect.any(Array)
+  );
+  expect(onMoveDevice).toHaveBeenCalledWith(
+    "switch-1",
+    "floorplan-2d",
+    expect.any(Array),
+    expect.any(Array)
+  );
   expect(screen.queryByRole("dialog", { name: "Overlapping devices" })).not.toBeInTheDocument();
 });
 

@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  createFloorplanProjection,
   FloorplanTransform,
   Physical2DRenderer,
-  projectFloorplanEdges,
 } from "../../core/rendering-engine";
 import DeviceNode from "./DeviceNode";
 import { readDeviceProfileId } from "./device-drag-data";
@@ -41,11 +41,29 @@ export default function PhysicalModeView({
     { x: 0, y: 0, width: viewport.width, height: viewport.height },
     { preserveAspectRatio: false }
   ), [viewport]);
-  const floorplanLines = useMemo(() => projectFloorplanEdges(
+  const floorplanProjection = useMemo(() => createFloorplanProjection(
     importedModels
       .filter((model) => model.floorId === floor.id)
       .map((model) => model.object3D)
   ), [floor.id, importedModels]);
+  const floorplanLines = floorplanProjection.lines;
+  const projectedLinks = useMemo(() => {
+    const devicesById = new Map(devices.map((device) => [device.id, device]));
+    return links.map((link) => {
+      const deviceA = devicesById.get(link.endpointA?.deviceId);
+      const deviceB = devicesById.get(link.endpointB?.deviceId);
+      const positionA = deviceA?.transform?.position;
+      const positionB = deviceB?.transform?.position;
+      if (!positionA || !positionB) return link;
+      return {
+        ...link,
+        floorplanPoints: [
+          floorplanProjection.toFloorplan(positionA),
+          floorplanProjection.toFloorplan(positionB),
+        ],
+      };
+    });
+  }, [devices, floorplanProjection, links]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -82,21 +100,24 @@ export default function PhysicalModeView({
       canvas.width = Math.round(viewport.width * ratio);
       canvas.height = Math.round(viewport.height * ratio);
       new Physical2DRenderer(canvas).render(
-        { links, transform, floorplanLines },
+        { links: projectedLinks, transform, floorplanLines },
         { pixelRatio: ratio, renderDevices: false }
       );
       setRenderError("");
     } catch (error) {
       setRenderError(error.message);
     }
-  }, [floorplanLines, links, transform, viewport]);
+  }, [floorplanLines, projectedLinks, transform, viewport]);
 
   const positionedDevices = useMemo(() => devices.flatMap((device) => {
-    const floorplanPosition = placements[device.id]?.floorplanPosition;
+    const spatialPosition = device.transform?.position;
+    const floorplanPosition = spatialPosition
+      ? floorplanProjection.toFloorplan(spatialPosition)
+      : placements[device.id]?.floorplanPosition;
     if (!Array.isArray(floorplanPosition)) return [];
     const [x, y] = transform.toViewport(floorplanPosition);
     return [{ device, x, y }];
-  }), [devices, placements, transform]);
+  }), [devices, floorplanProjection, placements, transform]);
   const positionedGroups = useMemo(() => {
     const remaining = new Set(positionedDevices.map((_, index) => index));
     const groups = [];
@@ -148,8 +169,13 @@ export default function PhysicalModeView({
         });
         return;
       }
+      const floorplanPosition = transform.toFloorplan(viewportPoint);
       onAddDevice?.(profileId, {
-        floorplanPosition: transform.toFloorplan(viewportPoint),
+        floorplanPosition,
+        spatialPosition: [
+          ...floorplanProjection.toWorld(floorplanPosition),
+          0.4,
+        ],
       });
       setInteractionError("");
     } catch (error) {
@@ -167,10 +193,12 @@ export default function PhysicalModeView({
 
   function commitDeviceMove(deviceId, viewportPosition) {
     try {
+      const floorplanPosition = transform.toFloorplan(viewportPosition);
       const result = onMoveDevice?.(
         deviceId,
         "floorplan-2d",
-        transform.toFloorplan(viewportPosition)
+        floorplanPosition,
+        floorplanProjection.toWorld(floorplanPosition)
       );
       if (result?.routingWarning) setInteractionError(result.routingWarning);
     } catch (error) {
@@ -380,6 +408,10 @@ export default function PhysicalModeView({
                     if (pendingStack.type === "new") {
                       onAddDevice?.(pendingStack.profileId, {
                         floorplanPosition: pendingStack.target,
+                        spatialPosition: [
+                          ...floorplanProjection.toWorld(pendingStack.target),
+                          0.4,
+                        ],
                       });
                     } else {
                       commitDeviceMove(

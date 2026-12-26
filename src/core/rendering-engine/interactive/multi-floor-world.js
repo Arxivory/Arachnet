@@ -44,6 +44,31 @@ export class MultiFloorWorld {
     this.scene.add(object);
   }
 
+  frameCameraToFloors({ padding = 1.15, minimumDistance = 5 } = {}) {
+    if (!Number.isFinite(padding) || padding < 1) {
+      throw new TypeError("Camera framing padding must be at least 1.");
+    }
+    if (!Number.isFinite(minimumDistance) || minimumDistance <= 0) {
+      throw new TypeError("Camera framing minimum distance must be positive.");
+    }
+    const bounds = new THREE.Box3();
+    for (const root of this.floorRoots.values()) bounds.expandByObject(root);
+    if (bounds.isEmpty()) return false;
+
+    const center = bounds.getCenter(new THREE.Vector3());
+    const radius = Math.max(bounds.getSize(new THREE.Vector3()).length() / 2, 0.1);
+    const halfFov = THREE.MathUtils.degToRad(this.camera.fov / 2);
+    const distance = Math.max(minimumDistance, radius / Math.sin(halfFov) * padding);
+    const viewDirection = new THREE.Vector3(1, -1, 0.75).normalize();
+    this.camera.position.copy(center).addScaledVector(viewDirection, distance);
+    this.camera.lookAt(center);
+    this.camera.near = Math.max(0.01, distance / 10000);
+    this.camera.far = Math.max(distance * 10, 1000);
+    this.camera.updateProjectionMatrix();
+    this.camera.updateMatrixWorld();
+    return true;
+  }
+
   render() {
     this.renderer.render(this.scene, this.camera);
   }

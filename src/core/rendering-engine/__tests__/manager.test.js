@@ -129,4 +129,34 @@ describe("rendering lifecycle and model adapters", () => {
     world.dispose();
     expect(world.floorRoots.size).toBe(0);
   });
+
+  test("frames visible floor content without including the hidden transform-controls plane", () => {
+    const renderer = { render: jest.fn() };
+    const world = new MultiFloorWorld(renderer);
+    const floor = new THREE.Group();
+    const building = new THREE.Mesh(
+      new THREE.BoxGeometry(20, 12, 8),
+      new THREE.MeshBasicMaterial()
+    );
+    building.position.set(30, 15, 4);
+    floor.add(building);
+    world.setFloors([{ id: "floor-1" }]);
+    world.setFloorContent("floor-1", [floor]);
+    const hiddenHelper = new THREE.Mesh(new THREE.BoxGeometry(1000000, 1000000, 1000000));
+    hiddenHelper.visible = false;
+    world.scene.add(hiddenHelper);
+
+    expect(new THREE.Box3().setFromObject(world.scene).getSize(new THREE.Vector3()).x)
+      .toBeGreaterThan(100000);
+    expect(world.frameCameraToFloors()).toBe(true);
+
+    const center = new THREE.Box3().setFromObject(floor).getCenter(new THREE.Vector3());
+    const direction = world.camera.position.clone().sub(center).normalize();
+    expect(world.camera.getWorldDirection(new THREE.Vector3()).dot(direction)).toBeCloseTo(-1);
+    expect(world.camera.far).toBe(1000);
+    expect(world.camera.far).toBeGreaterThan(world.camera.position.distanceTo(center));
+    expect(() => world.frameCameraToFloors({ padding: 0.5 })).toThrow(
+      /padding must be at least 1/
+    );
+  });
 });

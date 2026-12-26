@@ -220,19 +220,6 @@ export default function InteractiveModeView({
         const floorId = currentFloors[index].id;
         world.setFloorContent(floorId, [content]);
       });
-      if (importedGeometryKey && framedImportKeyRef.current !== importedGeometryKey) {
-        const bounds = new THREE.Box3().setFromObject(world.scene);
-        if (!bounds.isEmpty()) {
-          const center = bounds.getCenter(new THREE.Vector3());
-          const size = bounds.getSize(new THREE.Vector3());
-          const distance = Math.max(size.x, size.y, size.z, 10);
-          world.camera.position.copy(center).add(
-            new THREE.Vector3(distance, -distance, distance * 0.75)
-          );
-          world.camera.lookAt(center);
-        }
-        framedImportKeyRef.current = importedGeometryKey;
-      }
       modelsRef.current.forEach(disposeObject);
       modelsRef.current = nextContents.flatMap(({ owned }) => owned);
       deviceModelsRef.current = nextContents.map(({ owned }) => owned[0]);
@@ -240,6 +227,10 @@ export default function InteractiveModeView({
       disposeObject(linkModelRef.current);
       linkModelRef.current = createDemoLinkModel(linksRef.current);
       world.addGlobalContent(linkModelRef.current);
+      if (framedImportKeyRef.current !== importedGeometryKey &&
+        world.frameCameraToFloors()) {
+        framedImportKeyRef.current = importedGeometryKey;
+      }
       setRenderError("");
     } catch (error) {
       setRenderError(error.message);

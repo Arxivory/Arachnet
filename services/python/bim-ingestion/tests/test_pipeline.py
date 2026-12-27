@@ -1,9 +1,23 @@
 import json
+import struct
+from types import SimpleNamespace
 
 import ifcopenshell.api
+import numpy as np
 import trimesh
 
-from bim_ingestion.pipeline import _simplify_mesh, ingest_ifc
+from bim_ingestion.pipeline import (
+    IngestionError,
+    _simplify_mesh,
+    _storey_elevation,
+    _surface_material_records,
+    _validate_export_vertices,
+    ingest_ifc,
+)
+
+
+def reject_nonstandard_json_constant(value: str) -> None:
+    raise ValueError(f"Invalid JSON constant: {value}")
 
 
 def test_simplifies_large_render_mesh() -> None:
@@ -14,6 +28,30 @@ def test_simplifies_large_render_mesh() -> None:
     assert not simplified.is_empty
     assert len(simplified.faces) < len(mesh.faces)
     assert len(simplified.faces) <= len(mesh.faces) * 0.55
+
+
+def test_rejects_non_finite_or_unrepresentable_glb_vertices() -> None:
+    with np.testing.assert_raises_regex(IngestionError, "non-finite vertex coordinates"):
+        _validate_export_vertices(np.array([[0.0, float("nan"), 0.0]]), "bad-guid")
+
+    with np.testing.assert_raises_regex(IngestionError, "outside the GLB numeric range"):
+        _validate_export_vertices(np.array([[1e100, 0.0, 0.0]]), "large-guid")
+
+
+def test_non_finite_ifc_values_are_normalized_before_manifest_export() -> None:
+    elevation = _storey_elevation(SimpleNamespace(Elevation=float("nan")), 1.0)
+    materials = _surface_material_records(SimpleNamespace(materials=[
+        SimpleNamespace(
+            diffuse=SimpleNamespace(r=lambda: float("nan"), g=lambda: 0.2, b=lambda: 0.1),
+            transparency=float("nan"),
+            name="Invalid style",
+        )
+    ]))
+
+    assert elevation is None
+    assert materials[0]["color_source"] == "fallback"
+    assert materials[0]["transparency"] == 0.0
+    assert all(np.isfinite(materials[0]["color"]))
 
 
 def create_minimal_ifc(path) -> None:
@@ -88,6 +126,27 @@ def create_minimal_ifc(path) -> None:
         product=wall,
         representation=representation,
     )
+    style = ifcopenshell.api.run("style.add_style", model, name="Warm brick")
+    ifcopenshell.api.run(
+        "style.add_surface_style",
+        model,
+        style=style,
+        ifc_class="IfcSurfaceStyleShading",
+        attributes={
+            "SurfaceColour": {
+                "Name": None,
+                "Red": 0.7,
+                "Green": 0.2,
+                "Blue": 0.1,
+            },
+            "Transparency": 0.25,
+        },
+    )
+    ifcopenshell.api.style.assign_representation_styles(
+        model,
+        shape_representation=representation,
+        styles=[style],
+    )
     ifcopenshell.api.run("geometry.edit_object_placement", model, product=wall)
     ifcopenshell.api.run(
         "spatial.assign_container",
@@ -115,18 +174,34 @@ def test_ingests_ifc_geometry_into_floor_glb_and_wired_graph_artifacts(tmp_path)
     assert any(item["code"] == "no_cable_pathways" for item in result.diagnostics)
 
     glb_artifact = next(item for item in result.artifacts if item["kind"] == "glb")
+    glb_data = (output_dir / glb_artifact["filename"]).read_bytes()
+    json_chunk_length = struct.unpack_from("<I", glb_data, 12)[0]
+    glb_json = glb_data[20:20 + json_chunk_length].decode("utf-8").rstrip()
+    json.loads(glb_json, parse_constant=reject_nonstandard_json_constant)
     scene = trimesh.load(output_dir / glb_artifact["filename"], file_type="glb")
     assert isinstance(scene, trimesh.Scene)
     assert len(scene.geometry) >= 1
-    assert all(
-        len(mesh.visual.vertex_colors) > 0
-        and mesh.visual.vertex_colors[0].tolist() == [205, 213, 224, 255]
-        for mesh in scene.geometry.values()
-    )
+    assert all(len(mesh.visual.vertex_colors) > 0 for mesh in scene.geometry.values())
+    rendered_color = next(iter(scene.geometry.values())).visual.vertex_colors[0].tolist()
+    assert rendered_color[:3] == [178, 51, 26]
+    assert 190 <= rendered_color[3] <= 192
 
-    manifest = json.loads((output_dir / "manifest.json").read_text(encoding="utf-8"))
-    graph = json.loads((output_dir / "spatial-graph.json").read_text(encoding="utf-8"))
+    manifest = json.loads(
+        (output_dir / "manifest.json").read_text(encoding="utf-8"),
+        parse_constant=reject_nonstandard_json_constant,
+    )
+    graph = json.loads(
+        (output_dir / "spatial-graph.json").read_text(encoding="utf-8"),
+        parse_constant=reject_nonstandard_json_constant,
+    )
     assert manifest["coordinates"]["length_unit"] == "m"
     assert manifest["floors"][0]["id"] == result.floors[0]["id"]
+    rendered_guid, rendered_wall = next(iter(manifest["rendered_elements"].items()))
+    assert rendered_wall["express_id"] is not None
+    assert rendered_wall["ifc_type"] == "IfcWall"
+    assert "predefined_type" in rendered_wall
+    assert rendered_wall["materials"][0]["transparency"] == 0.25
+    assert rendered_wall["materials"][0]["color"][:3] == [0.7, 0.2, 0.1]
+    assert any(rendered_guid in node for node in scene.graph.nodes)
     assert graph["schema_version"] == "1.0.0"
     assert graph["edges"] == []

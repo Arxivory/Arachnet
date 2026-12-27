@@ -1,9 +1,15 @@
 import * as THREE from "three";
+import {
+  configureRenderer,
+  configureSceneShadows,
+  RENDER_PROFILES,
+} from "../visualization-settings";
 
 export class MultiFloorWorld {
   constructor(renderer, { scene = new THREE.Scene(), camera = null } = {}) {
     if (!renderer?.render) throw new TypeError("MultiFloorWorld requires a Three.js renderer.");
     this.renderer = renderer;
+    this.renderProfile = RENDER_PROFILES.balanced;
     this.scene = scene;
     this.camera = camera ?? new THREE.PerspectiveCamera(75, 1, 0.1, 10000);
     this.camera.up.set(0, 0, 1);
@@ -37,6 +43,12 @@ export class MultiFloorWorld {
       if (!object?.isObject3D) throw new TypeError("World floor content must be Three.js Object3D instances.");
       root.add(object);
     }
+    configureSceneShadows(root, this.renderProfile.shadows);
+  }
+
+  setRenderingProfile(profileName) {
+    this.renderProfile = configureRenderer(this.renderer, profileName);
+    configureSceneShadows(this.scene, this.renderProfile.shadows);
   }
 
   addGlobalContent(object) {

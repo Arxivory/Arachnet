@@ -2,11 +2,24 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { TransformControls } from "three/examples/jsm/controls/TransformControls";
 import { Cad3DRenderer } from "../../core/rendering-engine";
+import {
+  IFC_APPEARANCE_MODES,
+  MaterialManager,
+} from "../../core/rendering-engine/visualization-settings";
 import { createDemoFloorModel, createSpatialPathwayModel } from "./demo-data";
+import VisualizationControls from "./VisualizationControls";
 
 function disposeObject(object) {
   object?.traverse((child) => {
     child.geometry?.dispose?.();
+    if (Array.isArray(child.material)) child.material.forEach((material) => material.dispose());
+    else child.material?.dispose?.();
+  });
+}
+
+function disposeIfcOverrides(root) {
+  root?.traverse((child) => {
+    if (!child.isMesh || !child.userData.ifcElement) return;
     if (Array.isArray(child.material)) child.material.forEach((material) => material.dispose());
     else child.material?.dispose?.();
   });
@@ -39,6 +52,10 @@ export default function CadModeView({
   junctions = [],
   pathways = [],
   engineeringDetail = false,
+  ifcAppearance = IFC_APPEARANCE_MODES.ORIGINAL,
+  onIfcAppearanceChange,
+  renderProfile = "balanced",
+  onRenderProfileChange,
   pathwayEditorActive = false,
   selectedDeviceId = null,
   gizmoMode = "translate",
@@ -52,7 +69,9 @@ export default function CadModeView({
   const transformControlsRef = useRef(null);
   const currentFloorId = useRef(null);
   const cameraByFloor = useRef(new Map());
+  const materialManagerRef = useRef(new MaterialManager());
   const modelRef = useRef(null);
+  const importedModelRef = useRef(null);
   const pathwayModelRef = useRef(null);
   const previewRef = useRef(null);
   const devicesRef = useRef(devices);
@@ -136,6 +155,7 @@ export default function CadModeView({
     return () => {
       disposeObject(modelRef.current);
       disposeObject(pathwayModelRef.current);
+      disposeIfcOverrides(importedModelRef.current);
       disposeObject(previewRef.current);
       transformControlsRef.current?.detach();
       transformControlsRef.current?.dispose();
@@ -149,6 +169,10 @@ export default function CadModeView({
   }, []);
 
   useEffect(() => {
+    rendererRef.current?.setRenderingProfile(renderProfile);
+  }, [renderProfile]);
+
+  useEffect(() => {
     const renderer = rendererRef.current;
     if (!renderer) return;
 
@@ -158,6 +182,7 @@ export default function CadModeView({
 
     const previousModel = modelRef.current;
     const previousPathwayModel = pathwayModelRef.current;
+    const previousImportedModel = importedModelRef.current;
     transformControlsRef.current?.detach();
     const model = createDemoFloorModel(
       floor.id,
@@ -167,15 +192,18 @@ export default function CadModeView({
       selectedDeviceId,
       deviceModels
     );
-    const importedFloorModels = importedModelsRef.current
-      .filter((item) => item.floorId === floor.id)
-      .map((item) => ({ floorId: floor.id, object3D: item.object3D.clone(true) }));
+    const importedModel = new THREE.Group();
+    for (const item of importedModelsRef.current.filter((model) => model.floorId === floor.id)) {
+      const object3D = item.object3D.clone(true);
+      materialManagerRef.current.apply(object3D, ifcAppearance);
+      importedModel.add(object3D);
+    }
     const pathwayModel = createSpatialPathwayModel(junctions, pathways, floor, {
       engineeringDetail,
     });
     renderer.setFloor(
       floor.id,
-      [...importedFloorModels, { floorId: floor.id, object3D: model }, {
+      [{ floorId: floor.id, object3D: importedModel }, { floorId: floor.id, object3D: model }, {
         floorId: floor.id,
         object3D: pathwayModel,
       }],
@@ -185,15 +213,18 @@ export default function CadModeView({
     if (savedCamera) restoreCamera(renderer, savedCamera);
     else renderer.frameFloor();
     modelRef.current = model;
+    importedModelRef.current = importedModel;
     pathwayModelRef.current = pathwayModel;
     currentFloorId.current = floor.id;
     disposeObject(previousModel);
     disposeObject(previousPathwayModel);
+    disposeIfcOverrides(previousImportedModel);
     setRenderError("");
   }, [
     deviceGeometryKey,
     deviceModels,
     engineeringDetail,
+    ifcAppearance,
     floor,
     importedGeometryKey,
     junctions,
@@ -342,6 +373,12 @@ export default function CadModeView({
         aria-label={`${floor.label} 3D CAD view`}
         title="Drag to orbit · Scroll to zoom · Right-drag to pan"
         onClick={pathwayEditorActive ? addDraftPoint : selectDevice}
+      />
+      <VisualizationControls
+        ifcAppearance={ifcAppearance}
+        onIfcAppearanceChange={onIfcAppearanceChange}
+        renderProfile={renderProfile}
+        onRenderProfileChange={onRenderProfileChange}
       />
       {pathwayEditorActive && (
         <section className="pathway-editor" aria-label="Manual pathway editor">

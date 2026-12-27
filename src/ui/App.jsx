@@ -8,6 +8,7 @@ import HierarchyPanel from "./HierarchyPanel";
 import PropertiesPanel from "./PropertiesPanel";
 import ConsoleSimulationLogs from "./logs/ConsoleSimulationLogs";
 import { VIEW_MODES, ViewController } from "../core/rendering-engine";
+import { attachIfcMetadata } from "../core/rendering-engine/visualization-settings";
 import { ApplicationStateManager } from "./state/application-state-manager";
 import useApplicationState from "./state/useApplicationState";
 import { useViewState } from "./Workspace/useViewState";
@@ -93,6 +94,8 @@ export default function App() {
   const [pathwayEditorActive, setPathwayEditorActive] = useState(false);
   const [engineeringDetail, setEngineeringDetail] = useState(false);
   const [gizmoMode, setGizmoMode] = useState("translate");
+  const [ifcAppearance, setIfcAppearance] = useState("original");
+  const [renderProfile, setRenderProfile] = useState("balanced");
 
   async function importBim(file, { signal, onJobUpdate } = {}) {
     const result = await pythonServices.bimIngestion.uploadIfc(file, { signal, onJobUpdate });
@@ -121,6 +124,7 @@ export default function App() {
     });
     const loadedModels = await Promise.all(result.models.map(async (model) => {
       const gltf = await parseGlb(model.data);
+      attachIfcMetadata(gltf.scene, result.manifest.rendered_elements);
       return {
         id: `${result.job.id}-${model.filename}`,
         floorId: floorIdBySourceId.get(model.floor_id ?? "__unassigned__") ?? null,
@@ -204,6 +208,10 @@ export default function App() {
             junctions={applicationState.junctions}
             pathways={applicationState.pathways}
             engineeringDetail={engineeringDetail}
+            ifcAppearance={ifcAppearance}
+            onIfcAppearanceChange={setIfcAppearance}
+            renderProfile={renderProfile}
+            onRenderProfileChange={setRenderProfile}
             pathwayEditorActive={pathwayEditorActive}
             placements={applicationState.placements}
             selectedDeviceId={applicationState.selectedDeviceId}

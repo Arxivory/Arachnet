@@ -12,3 +12,12 @@ export { BimMeshParser } from "./cad-3d/bim-mesh-parser";
 export { Cad3DRenderer } from "./cad-3d/cad-3d-renderer";
 export { FpsController } from "./interactive/fps-controller";
 export { MultiFloorWorld } from "./interactive/multi-floor-world";
+export {
+  IFC_APPEARANCE_MODES,
+  MaterialManager,
+  RENDER_PROFILES,
+  attachIfcMetadata,
+  configureRenderer,
+  configureSceneShadows,
+  ifcCategoryColor,
+} from "./visualization-settings";

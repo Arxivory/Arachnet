@@ -1,11 +1,13 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls";
+import { configureRenderer, configureSceneShadows } from "../visualization-settings";
 
 export class Cad3DRenderer {
-  constructor(canvas, { background = 0xf1f5f9 } = {}) {
+  constructor(canvas, { background = 0xf1f5f9, profile = "balanced" } = {}) {
     if (!canvas) throw new TypeError("Cad3DRenderer requires a canvas element.");
     this.canvas = canvas;
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+    this.renderProfile = configureRenderer(this.renderer, profile);
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(background);
     this.camera = new THREE.OrthographicCamera(-10, 10, 10, -10, 0.01, 100000);
@@ -21,11 +23,14 @@ export class Cad3DRenderer {
     this.scene.add(this.floorRoot);
     this.floorId = null;
     this.target = new THREE.Vector3();
-    this.scene.add(new THREE.AmbientLight(0xffffff, 1.5));
-    this.scene.add(new THREE.HemisphereLight(0xffffff, 0x64748b, 1));
-    const keyLight = new THREE.DirectionalLight(0xffffff, 2);
-    keyLight.position.set(-5, -8, 14);
-    this.scene.add(keyLight);
+    this.scene.add(new THREE.AmbientLight(0xffffff, 0.25));
+    this.scene.add(new THREE.HemisphereLight(0xffffff, 0x64748b, 1.4));
+    this.keyLight = new THREE.DirectionalLight(0xffffff, 2.2);
+    this.keyLight.position.set(-5, -8, 14);
+    this.keyLight.castShadow = this.renderProfile.shadows;
+    this.keyLight.shadow.mapSize.set(1024, 1024);
+    this.keyLight.shadow.bias = -0.0001;
+    this.scene.add(this.keyLight);
     this.resizeObserver = typeof ResizeObserver === "undefined"
       ? null
       : new ResizeObserver(() => this.resize());
@@ -44,8 +49,16 @@ export class Cad3DRenderer {
       }
       this.floorRoot.add(model.object3D);
     }
+    configureSceneShadows(this.floorRoot, this.renderProfile.shadows);
     if (frame) this.frameFloor();
     else this.render();
+  }
+
+  setRenderingProfile(profileName) {
+    this.renderProfile = configureRenderer(this.renderer, profileName);
+    this.keyLight.castShadow = this.renderProfile.shadows;
+    configureSceneShadows(this.scene, this.renderProfile.shadows);
+    this.resize();
   }
 
   frameFloor() {

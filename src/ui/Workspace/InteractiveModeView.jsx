@@ -3,6 +3,12 @@ import * as THREE from "three";
 import { TransformControls } from "three/examples/jsm/controls/TransformControls";
 import { FpsController, MultiFloorWorld } from "../../core/rendering-engine";
 import {
+  IFC_APPEARANCE_MODES,
+  MaterialManager,
+  configureSceneShadows,
+} from "../../core/rendering-engine/visualization-settings";
+import VisualizationControls from "./VisualizationControls";
+import {
   createDemoFloorModel,
   createDemoLinkModel,
   createSpatialPathwayModel,
@@ -18,6 +24,14 @@ function disposeObject(object) {
   });
 }
 
+function disposeIfcOverrides(root) {
+  root?.traverse((child) => {
+    if (!child.isMesh || !child.userData.ifcElement) return;
+    if (Array.isArray(child.material)) child.material.forEach((material) => material.dispose());
+    else child.material?.dispose?.();
+  });
+}
+
 export default function InteractiveModeView({
   devices,
   deviceModels = {},
@@ -27,6 +41,10 @@ export default function InteractiveModeView({
   junctions = [],
   pathways = [],
   engineeringDetail = false,
+  ifcAppearance = IFC_APPEARANCE_MODES.ORIGINAL,
+  onIfcAppearanceChange,
+  renderProfile = "balanced",
+  onRenderProfileChange,
   selectedDeviceId = null,
   gizmoMode = "translate",
   onSelectDevice,
@@ -39,6 +57,9 @@ export default function InteractiveModeView({
   const resizeRef = useRef(null);
   const controllerRef = useRef(null);
   const transformControlsRef = useRef(null);
+  const materialManagerRef = useRef(new MaterialManager());
+  const importedModelClonesRef = useRef([]);
+  const keyLightRef = useRef(null);
   const modelsRef = useRef([]);
   const deviceModelsRef = useRef([]);
   const deviceAssetsRef = useRef(deviceModels);
@@ -95,15 +116,19 @@ export default function InteractiveModeView({
     let resize;
     try {
       const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-      renderer.setPixelRatio(window.devicePixelRatio || 1);
       renderer.setClearColor(0xe2e8f0);
       const scene = new THREE.Scene();
-      scene.add(new THREE.HemisphereLight(0xffffff, 0x64748b, 2));
-      const light = new THREE.DirectionalLight(0xffffff, 2);
-      light.position.set(12, -8, 24);
-      scene.add(light);
+      scene.add(new THREE.AmbientLight(0xffffff, 0.25));
+      scene.add(new THREE.HemisphereLight(0xffffff, 0x64748b, 1.4));
+      const keyLight = new THREE.DirectionalLight(0xffffff, 2.2);
+      keyLight.position.set(12, -8, 24);
+      keyLight.shadow.mapSize.set(1024, 1024);
+      keyLight.shadow.bias = -0.0001;
+      scene.add(keyLight);
+      keyLightRef.current = keyLight;
 
       const world = new MultiFloorWorld(renderer, { scene });
+      keyLight.castShadow = world.renderProfile.shadows;
       world.setFloors(floorsRef.current);
       world.camera.position.set(24, -25, 16);
       world.camera.lookAt(10, 6, 4);
@@ -174,12 +199,15 @@ export default function InteractiveModeView({
       modelsRef.current.forEach(disposeObject);
       modelsRef.current = [];
       deviceModelsRef.current = [];
+      importedModelClonesRef.current.forEach(disposeIfcOverrides);
+      importedModelClonesRef.current = [];
       disposeObject(linkModelRef.current);
       linkModelRef.current = null;
       rendererRef.current?.dispose();
       rendererRef.current = null;
       worldRef.current = null;
       controllerRef.current = null;
+      keyLightRef.current = null;
       resizeRef.current = null;
       resizeObserver?.disconnect();
       if (resize) window.removeEventListener("resize", resize);
@@ -189,15 +217,30 @@ export default function InteractiveModeView({
   useEffect(() => {
     const world = worldRef.current;
     if (!world) return;
+    world.setRenderingProfile(renderProfile);
+    if (keyLightRef.current) keyLightRef.current.castShadow = world.renderProfile.shadows;
+    configureSceneShadows(world.scene, world.renderProfile.shadows);
+    resizeRef.current?.();
+    world.render();
+  }, [renderProfile]);
+
+  useEffect(() => {
+    const world = worldRef.current;
+    if (!world) return;
     try {
       const currentFloors = floorsRef.current;
       const currentImportedModels = importedModelsRef.current;
+      const previousImportedModels = importedModelClonesRef.current;
       transformControlsRef.current?.detach();
       world.setFloors(currentFloors);
+      const nextImportedModels = [];
       const nextContents = currentFloors.map((floor) => {
         const content = new THREE.Group();
         for (const importedModel of currentImportedModels.filter((item) => item.floorId === floor.id)) {
-          content.add(importedModel.object3D.clone(true));
+          const object3D = importedModel.object3D.clone(true);
+          materialManagerRef.current.apply(object3D, ifcAppearance);
+          nextImportedModels.push(object3D);
+          content.add(object3D);
         }
         const model = createDemoFloorModel(
           floor.id,
@@ -223,6 +266,8 @@ export default function InteractiveModeView({
       modelsRef.current.forEach(disposeObject);
       modelsRef.current = nextContents.flatMap(({ owned }) => owned);
       deviceModelsRef.current = nextContents.map(({ owned }) => owned[0]);
+      previousImportedModels.forEach(disposeIfcOverrides);
+      importedModelClonesRef.current = nextImportedModels;
       if (linkModelRef.current) world.scene.remove(linkModelRef.current);
       disposeObject(linkModelRef.current);
       linkModelRef.current = createDemoLinkModel(linksRef.current);
@@ -239,6 +284,7 @@ export default function InteractiveModeView({
     deviceGeometryKey,
     deviceModels,
     engineeringDetail,
+    ifcAppearance,
     floorGeometryKey,
     importedGeometryKey,
     linkGeometryKey,
@@ -328,6 +374,12 @@ export default function InteractiveModeView({
         aria-label="Interactive multi-floor building view"
         title="Click to capture the pointer. Move with W, A, S, D; use Space and Shift to change height."
         onClickCapture={selectDevice}
+      />
+      <VisualizationControls
+        ifcAppearance={ifcAppearance}
+        onIfcAppearanceChange={onIfcAppearanceChange}
+        renderProfile={renderProfile}
+        onRenderProfileChange={onRenderProfileChange}
       />
       {renderError && <p className="render-error" role="status">Interactive 3D unavailable: {renderError}</p>}
       {transformWarning && <p className="render-error" role="status">{transformWarning}</p>}

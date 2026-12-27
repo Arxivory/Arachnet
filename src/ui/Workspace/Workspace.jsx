@@ -35,6 +35,10 @@ export default function Workspace({
   junctions = [],
   pathways = [],
   engineeringDetail = false,
+  ifcAppearance = "original",
+  onIfcAppearanceChange,
+  renderProfile = "balanced",
+  onRenderProfileChange,
   pathwayEditorActive = false,
   onAddManualPathway,
   onClosePathwayEditor,
@@ -141,6 +145,10 @@ export default function Workspace({
                 junctions={junctions}
                 pathways={pathways}
                 engineeringDetail={engineeringDetail}
+                ifcAppearance={ifcAppearance}
+                onIfcAppearanceChange={onIfcAppearanceChange}
+                renderProfile={renderProfile}
+                onRenderProfileChange={onRenderProfileChange}
                 pathwayEditorActive={pathwayEditorActive}
                 selectedDeviceId={selectedDeviceId}
                 gizmoMode={gizmoMode}
@@ -161,6 +169,10 @@ export default function Workspace({
                 junctions={junctions}
                 pathways={pathways}
                 engineeringDetail={engineeringDetail}
+                ifcAppearance={ifcAppearance}
+                onIfcAppearanceChange={onIfcAppearanceChange}
+                renderProfile={renderProfile}
+                onRenderProfileChange={onRenderProfileChange}
                 selectedDeviceId={selectedDeviceId}
                 gizmoMode={gizmoMode}
                 onSelectDevice={onSelectDevice}

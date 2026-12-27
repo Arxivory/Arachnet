@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -85,11 +86,68 @@ def _storey_for(product: Any) -> Any | None:
     return None
 
 
+def _material_channel_value(color: Any, channel: str) -> float | None:
+    value = getattr(color, channel, None)
+    if callable(value):
+        value = value()
+    if value is None:
+        return None
+    return float(value)
+
+
+def _surface_material_records(geometry: Any) -> list[dict[str, Any]]:
+    records = []
+    for index, material in enumerate(getattr(geometry, "materials", []) or []):
+        diffuse = getattr(material, "diffuse", None)
+        color = [
+            _material_channel_value(diffuse, channel)
+            for channel in ("r", "g", "b")
+        ]
+        has_ifc_color = all(
+            channel is not None and math.isfinite(channel)
+            for channel in color
+        )
+        if not has_ifc_color:
+            color = (ARCHITECTURAL_MESH_COLOR[:3].astype(float) / 255.0).tolist()
+        else:
+            color = [min(max(channel, 0.0), 1.0) for channel in color]
+        raw_transparency = float(getattr(material, "transparency", 0.0) or 0.0)
+        transparency = (
+            min(max(raw_transparency, 0.0), 1.0)
+            if math.isfinite(raw_transparency)
+            else 0.0
+        )
+        records.append({
+            "index": index,
+            "name": str(getattr(material, "name", "") or ""),
+            "color": [*color, 1.0 - transparency],
+            "transparency": transparency,
+            "color_source": "ifc" if has_ifc_color else "fallback",
+        })
+    return records
+
+
 def _storey_elevation(storey: Any, unit_scale: float) -> float | None:
     elevation = getattr(storey, "Elevation", None)
     if elevation is None:
         return None
-    return float(elevation) * unit_scale
+    elevation_m = float(elevation) * unit_scale
+    return elevation_m if math.isfinite(elevation_m) else None
+
+
+def _validate_export_vertices(vertices: np.ndarray, guid: str) -> None:
+    if not np.isfinite(vertices).all():
+        raise IngestionError(
+            "convert_geometry",
+            f"IFC element {guid} contains non-finite vertex coordinates and cannot be exported.",
+        )
+    with np.errstate(over="ignore"):
+        glb_vertices = vertices.astype(np.float32)
+    if not np.isfinite(glb_vertices).all():
+        raise IngestionError(
+            "convert_geometry",
+            f"IFC element {guid} has vertex coordinates outside the GLB numeric range.",
+        )
 
 
 def _scene_bytes(scene: trimesh.Scene) -> bytes:
@@ -119,8 +177,11 @@ def ingest_ifc(source_path: Path, output_dir: Path) -> PipelineResult:
         unit_scale = float(ifcopenshell.util.unit.calculate_unit_scale(model))
     except Exception as error:
         raise IngestionError("read_units", f"Could not determine IFC project length units: {error}") from error
-    if unit_scale <= 0:
-        raise IngestionError("read_units", "IFC project length unit scale must be positive.")
+    if not math.isfinite(unit_scale) or unit_scale <= 0:
+        raise IngestionError(
+            "read_units",
+            "IFC project length unit scale must be positive and finite.",
+        )
 
     storeys = sorted(
         _all_by_type(model, "IfcBuildingStorey"),
@@ -146,7 +207,10 @@ def ingest_ifc(source_path: Path, output_dir: Path) -> PipelineResult:
         for product in products
         if getattr(product, "GlobalId", None)
     }
-    meshes_by_floor: dict[str | None, list[tuple[str, trimesh.Trimesh]]] = {}
+    meshes_by_floor: dict[
+        str | None,
+        list[tuple[str, trimesh.Trimesh, int | None, dict[str, Any]]],
+    ] = {}
     element_index: dict[str, dict[str, Any]] = {}
     pathway_geometries: list[dict[str, Any]] = []
     fitting_geometries: list[dict[str, Any]] = []
@@ -169,25 +233,93 @@ def ingest_ifc(source_path: Path, output_dir: Path) -> PipelineResult:
             product = product_by_guid.get(guid)
             vertices_array = np.asarray(shape.geometry.verts, dtype=np.float64).reshape((-1, 3))
             faces_array = np.asarray(shape.geometry.faces, dtype=np.int64).reshape((-1, 3))
+            if len(vertices_array) and guid:
+                _validate_export_vertices(vertices_array, guid)
             if len(vertices_array) and len(faces_array) and guid:
-                mesh = trimesh.Trimesh(
-                    vertices=vertices_array,
-                    faces=faces_array,
-                    process=False,
-                )
-                if not mesh.is_empty:
+                surface_materials = _surface_material_records(shape.geometry)
+                face_material_ids = np.asarray(
+                    getattr(shape.geometry, "material_ids", []),
+                    dtype=np.int64,
+                ).reshape(-1)
+                if surface_materials and len(face_material_ids) != len(faces_array):
+                    raise IngestionError(
+                        "convert_geometry",
+                        f"IFC material assignments do not match the faces for element {guid}.",
+                    )
+                material_groups = []
+                if surface_materials:
+                    for index in np.unique(face_material_ids):
+                        if index < 0:
+                            continue
+                        material_groups.append((int(index), face_material_ids == index))
+                    if np.any(face_material_ids < 0):
+                        material_groups.append((None, face_material_ids < 0))
+                else:
+                    material_groups.append((None, np.ones(len(faces_array), dtype=bool)))
+                element_meshes = []
+                for material_index, face_mask in material_groups:
+                    if material_index is not None and material_index >= len(surface_materials):
+                        raise IngestionError(
+                            "convert_geometry",
+                            f"IFC element {guid} references unknown material {material_index}.",
+                        )
+                    mesh = trimesh.Trimesh(
+                        vertices=vertices_array,
+                        faces=faces_array[face_mask],
+                        process=False,
+                    )
+                    if mesh.is_empty:
+                        continue
                     storey = _storey_for(product) if product is not None else None
                     floor_id = (
                         str(getattr(storey, "GlobalId", "") or storey.id())
                         if storey is not None
                         else None
                     )
-                    meshes_by_floor.setdefault(floor_id, []).append((guid, mesh))
+                    material_record = (
+                        surface_materials[material_index]
+                        if material_index is not None
+                        else {
+                            "index": None,
+                            "name": "",
+                            "color": (
+                                ARCHITECTURAL_MESH_COLOR.astype(float) / 255.0
+                            ).tolist(),
+                            "transparency": 0.0,
+                        }
+                    )
+                    element_meshes.append((floor_id, mesh, material_index, material_record))
+                if element_meshes:
+                    floor_id = element_meshes[0][0]
+                    meshes_by_floor.setdefault(floor_id, []).extend(
+                        (
+                            guid,
+                            mesh,
+                            material_index,
+                            material_record,
+                        )
+                        for _, mesh, material_index, material_record in element_meshes
+                    )
                     element_type = product.is_a() if product is not None else "IfcProduct"
+                    predefined_type = (
+                        getattr(product, "PredefinedType", None)
+                        if product is not None
+                        else None
+                    )
                     element_index[guid] = {
+                        "express_id": int(product.id()) if product is not None else None,
                         "ifc_type": element_type,
+                        "predefined_type": str(predefined_type) if predefined_type else None,
                         "floor_id": floor_id,
                         "name": str(getattr(product, "Name", "") or "") if product is not None else "",
+                        "materials": [
+                            record
+                            for record in surface_materials
+                            if any(
+                                material_index == record["index"]
+                                for _, _, material_index, _ in element_meshes
+                            )
+                        ],
                     }
                     if product is not None and any(_is_a(product, type_name) for type_name in PATHWAY_TYPES):
                         pathway_geometries.append({
@@ -224,13 +356,23 @@ def ingest_ifc(source_path: Path, output_dir: Path) -> PipelineResult:
             else f"unassigned-{floor_index + 1:03d}.glb"
         )
         scene = trimesh.Scene()
-        for guid, mesh in floor_meshes:
-            render_mesh = _simplify_mesh(mesh, guid)
+        for guid, mesh, material_index, material_record in floor_meshes:
+            render_mesh = _simplify_mesh(
+                mesh,
+                f"{guid}:{material_index}" if material_index is not None else guid,
+            )
+            _validate_export_vertices(render_mesh.vertices, guid)
+            color = np.rint(np.asarray(material_record["color"]) * 255).astype(np.uint8)
             render_mesh.visual.vertex_colors = np.tile(
-                ARCHITECTURAL_MESH_COLOR,
+                color,
                 (len(render_mesh.vertices), 1),
             )
-            scene.add_geometry(render_mesh, geom_name=guid, node_name=guid)
+            node_name = (
+                f"{guid}::material-{material_index}"
+                if material_index is not None
+                else guid
+            )
+            scene.add_geometry(render_mesh, geom_name=node_name, node_name=node_name)
         destination = output_dir / filename
         try:
             destination.write_bytes(_scene_bytes(scene))
@@ -274,7 +416,10 @@ def ingest_ifc(source_path: Path, output_dir: Path) -> PipelineResult:
         ))
 
     graph_path = output_dir / "spatial-graph.json"
-    graph_path.write_text(graph.model_dump_json(indent=2), encoding="utf-8")
+    graph_path.write_text(
+        json.dumps(graph.model_dump(mode="json"), indent=2, allow_nan=False),
+        encoding="utf-8",
+    )
     artifacts.append({
         "kind": "spatial-graph",
         "filename": graph_path.name,
@@ -312,7 +457,10 @@ def ingest_ifc(source_path: Path, output_dir: Path) -> PipelineResult:
         "diagnostics": [item.model_dump(mode="json") for item in diagnostics],
     }
     manifest_path = output_dir / "manifest.json"
-    manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+    manifest_path.write_text(
+        json.dumps(manifest, indent=2, allow_nan=False),
+        encoding="utf-8",
+    )
     artifacts.append({
         "kind": "manifest",
         "filename": manifest_path.name,

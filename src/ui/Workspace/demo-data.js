@@ -167,6 +167,7 @@ function addFloorCableRoutes(group, floor, links) {
   for (const link of links) {
     if (!Array.isArray(link.routePoints) || link.routePoints.length < 2) continue;
     const points = [];
+    const junctionVertexMap = {};
     for (let index = 0; index < link.routePoints.length - 1; index += 1) {
       const segment = clippedSegment(
         link.routePoints[index],
@@ -175,7 +176,22 @@ function addFloorCableRoutes(group, floor, links) {
         floor.zMax
       );
       if (!segment) continue;
-      for (const [x, y, z] of segment) points.push(new THREE.Vector3(x, y, z - floor.zMin));
+      for (const point of segment) {
+        const vertexIndex = points.length;
+        const [x, y, z] = point;
+        points.push(new THREE.Vector3(x, y, z - floor.zMin));
+        (link.junctionIds ?? []).forEach((junctionId, junctionIndex) => {
+          const routePoint = link.routePoints[junctionIndex + 1];
+          if (routePoint && Math.hypot(
+            routePoint[0] - x,
+            routePoint[1] - y,
+            routePoint[2] - z
+          ) < 1e-6) {
+            junctionVertexMap[junctionId] ??= [];
+            junctionVertexMap[junctionId].push(vertexIndex);
+          }
+        });
+      }
     }
     if (points.length < 2) continue;
     const geometry = new THREE.BufferGeometry().setFromPoints(points);
@@ -185,6 +201,7 @@ function addFloorCableRoutes(group, floor, links) {
     });
     const cable = new THREE.LineSegments(geometry, material);
     cable.name = `cable:${link.id}`;
+    cable.userData.junctionVertexMap = junctionVertexMap;
     group.add(cable);
   }
 }
@@ -202,16 +219,20 @@ export function createSpatialPathwayModel(
   junctions = [],
   pathways = [],
   floor,
-  { engineeringDetail = false } = {}
+  { engineeringDetail = false, selectedJunctionId = null } = {}
 ) {
-  if (engineeringDetail) {
-    return createEngineeringPathwayModel(junctions, pathways, floor);
-  }
-  const group = new THREE.Group();
+  const group = engineeringDetail
+    ? createEngineeringPathwayModel(junctions, pathways, floor)
+    : new THREE.Group();
   group.name = `${floor.label} cable pathways`;
   const visibleJunctionIds = new Set();
   for (const pathway of pathways) {
     if (pathway.floorId && pathway.floorId !== floor.id && pathway.conduitType !== "riser") continue;
+    if (engineeringDetail) {
+      visibleJunctionIds.add(pathway.startJunctionId);
+      visibleJunctionIds.add(pathway.endJunctionId);
+      continue;
+    }
     const clipped = clippedSegment(pathway.start, pathway.end, floor.zMin, floor.zMax);
     if (!clipped || Math.hypot(
       clipped[1][0] - clipped[0][0],
@@ -226,6 +247,19 @@ export function createSpatialPathwayModel(
     });
     const line = new THREE.Line(geometry, material);
     line.name = `pathway:${pathway.id}`;
+    line.userData.pathwayVertexMap = {};
+    for (const [junctionId, endpoint, vertexIndex] of [
+      [pathway.startJunctionId, pathway.start, 0],
+      [pathway.endJunctionId, pathway.end, 1],
+    ]) {
+      if (Math.hypot(
+        clipped[vertexIndex][0] - endpoint[0],
+        clipped[vertexIndex][1] - endpoint[1],
+        clipped[vertexIndex][2] - endpoint[2]
+      ) < 1e-6) {
+        line.userData.pathwayVertexMap[junctionId] = [vertexIndex];
+      }
+    }
     group.add(line);
     visibleJunctionIds.add(pathway.startJunctionId);
     visibleJunctionIds.add(pathway.endJunctionId);
@@ -236,11 +270,15 @@ export function createSpatialPathwayModel(
     if (junction.floorId && junction.floorId !== floor.id &&
       (junction.position[2] < floor.zMin || junction.position[2] > floor.zMax)) continue;
     const material = new THREE.MeshBasicMaterial({
-      color: junction.kind === "riser-drop" ? PATHWAY_COLORS.riser : 0x0f172a,
+      color: junction.id === selectedJunctionId
+        ? 0xf97316
+        : junction.kind === "riser-drop" ? PATHWAY_COLORS.riser : 0x0f172a,
     });
     const marker = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 6), material);
     marker.position.set(...junction.position);
     marker.name = `junction:${junction.id}`;
+    marker.userData.junctionId = junction.id;
+    marker.userData.editable = junction.editable ?? false;
     group.add(marker);
   }
   return group;
@@ -260,6 +298,9 @@ export function createDemoLinkModel(links = []) {
     });
     const cable = new THREE.Line(geometry, material);
     cable.name = `cable:${link.id}`;
+    cable.userData.junctionVertexMap = Object.fromEntries(
+      (link.junctionIds ?? []).map((junctionId, index) => [junctionId, [index + 1]])
+    );
     group.add(cable);
   }
   return group;

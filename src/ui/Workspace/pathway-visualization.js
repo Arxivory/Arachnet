@@ -63,6 +63,10 @@ function createSegmentFrame(start, end) {
   frame.position.copy(startVector).add(endVector).multiplyScalar(0.5);
   frame.quaternion.setFromUnitVectors(AXIS_Y, direction);
   frame.userData.length = length;
+  frame.userData.baseLength = length;
+  frame.userData.startPosition = startVector.toArray();
+  frame.userData.endPosition = endVector.toArray();
+  frame.userData.isPathwayFrame = true;
   return frame;
 }
 
@@ -80,6 +84,8 @@ function addCylinder(parent, name, length, radius, material, position = [0, 0, 0
 function addConduit(parent, pathway, materials) {
   const frame = createSegmentFrame(pathway.start, pathway.end);
   if (!frame) return null;
+  frame.userData.startJunctionId = pathway.startJunctionId;
+  frame.userData.endJunctionId = pathway.endJunctionId;
   const length = frame.userData.length;
   const radius = pathway.conduitType === "pvc-conduit" ? 0.025 : 0.022;
   const material = pathway.conduitType === "pvc-conduit" ? materials.pvc : materials.conduit;
@@ -95,6 +101,8 @@ function addConduit(parent, pathway, materials) {
 function addCableTray(parent, pathway, materials, ladder = false) {
   const frame = createSegmentFrame(pathway.start, pathway.end);
   if (!frame) return null;
+  frame.userData.startJunctionId = pathway.startJunctionId;
+  frame.userData.endJunctionId = pathway.endJunctionId;
   const length = frame.userData.length;
   const width = 0.3;
   const railHeight = 0.055;
@@ -151,6 +159,8 @@ function addCableTray(parent, pathway, materials, ladder = false) {
 function addRiser(parent, pathway, materials) {
   const frame = createSegmentFrame(pathway.start, pathway.end);
   if (!frame) return null;
+  frame.userData.startJunctionId = pathway.startJunctionId;
+  frame.userData.endJunctionId = pathway.endJunctionId;
   const length = frame.userData.length;
   const pipeCount = 3;
   const spacing = 0.075;
@@ -203,6 +213,8 @@ function addJunctionFittings(parent, junctions, pathways, materials) {
         materials.fitting
       );
       fitting.name = degree > 2 ? "tray-intersection-fitting" : "tray-bend-fitting";
+      fitting.userData.junctionId = junction.id;
+      fitting.userData.junctionOffset = [0, 0, 0.035];
       fitting.position.copy(position).add(new THREE.Vector3(0, 0, 0.035));
       parent.add(fitting);
       for (const [x, y] of [[-0.13, -0.13], [-0.13, 0.13], [0.13, -0.13], [0.13, 0.13]]) {
@@ -211,6 +223,8 @@ function addJunctionFittings(parent, junctions, pathways, materials) {
           materials.fastener
         );
         bolt.name = "fitting-fastener";
+        bolt.userData.junctionId = junction.id;
+        bolt.userData.junctionOffset = [x, y, 0.05];
         bolt.position.copy(position).add(new THREE.Vector3(x, y, 0.05));
         parent.add(bolt);
       }
@@ -220,6 +234,7 @@ function addJunctionFittings(parent, junctions, pathways, materials) {
         materials.fitting
       );
       fitting.name = degree > 2 ? "conduit-junction-fitting" : "conduit-elbow-fitting";
+      fitting.userData.junctionId = junction.id;
       fitting.position.copy(position);
       parent.add(fitting);
     }
@@ -241,6 +256,8 @@ export function createEngineeringPathwayModel(junctions = [], pathways = [], flo
   for (const pathway of visiblePathways) {
     const segment = new THREE.Group();
     segment.name = `pathway:${pathway.id}`;
+    segment.userData.pathwayStartJunctionId = pathway.startJunctionId;
+    segment.userData.pathwayEndJunctionId = pathway.endJunctionId;
     switch (pathway.conduitType) {
       case "pvc-conduit":
       case "metal-conduit":
@@ -271,4 +288,94 @@ export function createEngineeringPathwayModel(junctions = [], pathways = [], flo
     materials
   );
   return group;
+}
+
+export function createPathwayPreviewIndex(root) {
+  const index = {
+    junctionObjects: new Map(),
+    frames: new Map(),
+    lines: new Map(),
+  };
+  root?.traverse((object) => {
+    if (object.userData.junctionId) {
+      const objects = index.junctionObjects.get(object.userData.junctionId) ?? [];
+      objects.push(object);
+      index.junctionObjects.set(object.userData.junctionId, objects);
+    }
+    if (object.userData.isPathwayFrame) {
+      for (const junctionId of [
+        object.userData.startJunctionId,
+        object.userData.endJunctionId,
+      ]) {
+        if (!junctionId) continue;
+        const frames = index.frames.get(junctionId) ?? [];
+        frames.push(object);
+        index.frames.set(junctionId, frames);
+      }
+    }
+    if (object.isLine && object.userData.pathwayVertexMap) {
+      for (const junctionId of Object.keys(object.userData.pathwayVertexMap)) {
+        const lines = index.lines.get(junctionId) ?? [];
+        lines.push(object);
+        index.lines.set(junctionId, lines);
+      }
+    }
+  });
+  return index;
+}
+
+export function updatePathwayJunctionPreview(index, junctionId, nextPosition) {
+  const position = new THREE.Vector3(...nextPosition);
+  for (const object of index?.junctionObjects.get(junctionId) ?? []) {
+    object.position.copy(position).add(
+      new THREE.Vector3(...(object.userData.junctionOffset ?? [0, 0, 0]))
+    );
+  }
+  for (const object of index?.frames.get(junctionId) ?? []) {
+    const start = new THREE.Vector3(...object.userData.startPosition);
+    const end = new THREE.Vector3(...object.userData.endPosition);
+    if (object.userData.startJunctionId === junctionId) start.copy(position);
+    if (object.userData.endJunctionId === junctionId) end.copy(position);
+    const direction = end.clone().sub(start);
+    const length = direction.length();
+    if (length <= MIN_SEGMENT_LENGTH) continue;
+    object.position.copy(start).add(end).multiplyScalar(0.5);
+    object.quaternion.setFromUnitVectors(AXIS_Y, direction.normalize());
+    object.scale.y = length / object.userData.baseLength;
+    object.userData.startPosition = start.toArray();
+    object.userData.endPosition = end.toArray();
+  }
+  for (const object of index?.lines.get(junctionId) ?? []) {
+    const indices = object.userData.pathwayVertexMap[junctionId] ?? [];
+    const attribute = object.geometry.getAttribute("position");
+    for (const vertexIndex of indices) {
+      attribute.setXYZ(vertexIndex, position.x, position.y, position.z);
+    }
+    attribute.needsUpdate = true;
+    object.geometry.computeBoundingSphere();
+  }
+}
+
+export function createCablePreviewIndex(root) {
+  const index = new Map();
+  root?.traverse((object) => {
+    for (const junctionId of Object.keys(object.userData.junctionVertexMap ?? {})) {
+      const objects = index.get(junctionId) ?? [];
+      objects.push(object);
+      index.set(junctionId, objects);
+    }
+  });
+  return index;
+}
+
+export function updateCableJunctionPreview(index, junctionId, nextPosition) {
+  const position = new THREE.Vector3(...nextPosition);
+  for (const object of index?.get(junctionId) ?? []) {
+    const indices = object.userData.junctionVertexMap?.[junctionId] ?? [];
+    if (indices.length === 0 || !object.geometry) continue;
+    const attribute = object.geometry.getAttribute("position");
+    for (const index of indices) attribute.setXYZ(index, position.x, position.y, position.z);
+    attribute.needsUpdate = true;
+    object.geometry.computeBoundingSphere();
+  }
 }

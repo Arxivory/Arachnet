@@ -8,6 +8,12 @@ import {
 } from "../../core/rendering-engine/visualization-settings";
 import { createDemoFloorModel, createSpatialPathwayModel } from "./demo-data";
 import VisualizationControls from "./VisualizationControls";
+import {
+  createCablePreviewIndex,
+  createPathwayPreviewIndex,
+  updateCableJunctionPreview,
+  updatePathwayJunctionPreview,
+} from "./pathway-visualization";
 
 function disposeObject(object) {
   object?.traverse((child) => {
@@ -58,8 +64,11 @@ export default function CadModeView({
   onRenderProfileChange,
   pathwayEditorActive = false,
   selectedDeviceId = null,
+  selectedPathwayElement = null,
   gizmoMode = "translate",
   onSelectDevice,
+  onSelectPathwayElement,
+  onTransformPathwayJunction,
   onTransformChange,
   onAddManualPathway,
   onClosePathwayEditor,
@@ -73,18 +82,24 @@ export default function CadModeView({
   const modelRef = useRef(null);
   const importedModelRef = useRef(null);
   const pathwayModelRef = useRef(null);
+  const pathwayPreviewIndexRef = useRef(null);
+  const cablePreviewIndexRef = useRef(null);
   const previewRef = useRef(null);
   const devicesRef = useRef(devices);
+  const junctionsRef = useRef(junctions);
   const linksRef = useRef(links);
   const floorsRef = useRef(floors);
   const importedModelsRef = useRef(importedModels);
   const onTransformChangeRef = useRef(onTransformChange);
+  const onTransformPathwayJunctionRef = useRef(onTransformPathwayJunction);
   const pathwayEditorActiveRef = useRef(pathwayEditorActive);
   devicesRef.current = devices;
+  junctionsRef.current = junctions;
   linksRef.current = links;
   floorsRef.current = floors;
   importedModelsRef.current = importedModels;
   onTransformChangeRef.current = onTransformChange;
+  onTransformPathwayJunctionRef.current = onTransformPathwayJunction;
   pathwayEditorActiveRef.current = pathwayEditorActive;
   const [renderError, setRenderError] = useState("");
   const [transformWarning, setTransformWarning] = useState("");
@@ -123,12 +138,47 @@ export default function CadModeView({
       rendererRef.current = new Cad3DRenderer(canvasRef.current);
       const controls = new TransformControls(rendererRef.current.camera, canvasRef.current);
       rendererRef.current.scene.add(controls.getHelper());
-      controls.addEventListener("change", () => rendererRef.current?.render());
+      controls.addEventListener("change", () => {
+        const object = controls.object;
+        if (object?.userData.junctionId) {
+          updatePathwayJunctionPreview(
+            pathwayPreviewIndexRef.current,
+            object.userData.junctionId,
+            object.position.toArray()
+          );
+          updateCableJunctionPreview(
+            cablePreviewIndexRef.current,
+            object.userData.junctionId,
+            [
+              object.position.x,
+              object.position.y,
+              object.position.z - (modelRef.current?.position.z ?? 0),
+            ]
+          );
+        }
+        rendererRef.current?.render();
+      });
       controls.addEventListener("dragging-changed", (event) => {
         if (rendererRef.current) rendererRef.current.controls.enabled =
           !event.value && !pathwayEditorActiveRef.current;
         if (event.value || !controls.object) return;
         const object = controls.object;
+        if (object.userData.junctionId) {
+          try {
+            onTransformPathwayJunctionRef.current?.(
+              object.userData.junctionId,
+              object.position.toArray()
+            );
+            setRenderError("");
+          } catch (error) {
+            const junction = junctionsRef.current.find(
+              ({ id }) => id === object.userData.junctionId
+            );
+            if (junction) object.position.fromArray(junction.position);
+            setRenderError(error.message);
+          }
+          return;
+        }
         try {
           const result = onTransformChangeRef.current?.(object.userData.deviceId, {
             position: object.position.toArray(),
@@ -200,6 +250,9 @@ export default function CadModeView({
     }
     const pathwayModel = createSpatialPathwayModel(junctions, pathways, floor, {
       engineeringDetail,
+      selectedJunctionId: selectedPathwayElement?.type === "junction"
+        ? selectedPathwayElement.id
+        : null,
     });
     renderer.setFloor(
       floor.id,
@@ -215,6 +268,8 @@ export default function CadModeView({
     modelRef.current = model;
     importedModelRef.current = importedModel;
     pathwayModelRef.current = pathwayModel;
+    pathwayPreviewIndexRef.current = createPathwayPreviewIndex(pathwayModel);
+    cablePreviewIndexRef.current = createCablePreviewIndex(model);
     currentFloorId.current = floor.id;
     disposeObject(previousModel);
     disposeObject(previousPathwayModel);
@@ -230,6 +285,7 @@ export default function CadModeView({
     junctions,
     linkGeometryKey,
     pathways,
+    selectedPathwayElement,
     selectedDeviceId,
   ]);
 
@@ -238,14 +294,31 @@ export default function CadModeView({
     const model = modelRef.current;
     if (!controls || !model) return;
     controls.detach();
-    controls.setMode(gizmoMode);
-    if (!pathwayEditorActive && selectedDeviceId) {
+    if (!pathwayEditorActive && selectedPathwayElement?.type === "junction") {
+      controls.setMode("translate");
+      pathwayModelRef.current?.traverse((object) => {
+        if (object.userData.junctionId === selectedPathwayElement.id &&
+          object.name.startsWith("junction:") && object.userData.editable) {
+          controls.attach(object);
+        }
+      });
+    } else if (!pathwayEditorActive && selectedDeviceId) {
+      controls.setMode(gizmoMode);
       model.traverse((object) => {
         if (object.userData.deviceId === selectedDeviceId) controls.attach(object);
       });
     }
     rendererRef.current?.render();
-  }, [deviceGeometryKey, floor.id, gizmoMode, pathwayEditorActive, selectedDeviceId]);
+  }, [
+    deviceGeometryKey,
+    floor.id,
+    gizmoMode,
+    pathwayEditorActive,
+    selectedDeviceId,
+    selectedPathwayElement,
+    pathways,
+    junctions,
+  ]);
 
   useEffect(() => {
     const renderer = rendererRef.current;
@@ -320,7 +393,7 @@ export default function CadModeView({
     setEditorError("");
   }
 
-  function selectDevice(event) {
+  function selectWorkspaceElement(event) {
     if (pathwayEditorActive || !canvasRef.current || !rendererRef.current) return;
     const bounds = canvasRef.current.getBoundingClientRect();
     const pointer = new THREE.Vector2(
@@ -329,6 +402,18 @@ export default function CadModeView({
     );
     const raycaster = new THREE.Raycaster();
     raycaster.setFromCamera(pointer, rendererRef.current.camera);
+    const pathwayHit = raycaster.intersectObject(pathwayModelRef.current, true)
+      .find(({ object }) => {
+        let current = object;
+        while (current && !current.userData.junctionId) current = current.parent;
+        return Boolean(current?.userData.junctionId);
+      });
+    if (pathwayHit) {
+      let selectedObject = pathwayHit.object;
+      while (selectedObject && !selectedObject.userData.junctionId) selectedObject = selectedObject.parent;
+      onSelectPathwayElement?.("junction", selectedObject.userData.junctionId);
+      return;
+    }
     const hit = raycaster.intersectObject(modelRef.current, true)
       .find(({ object }) => {
         let current = object;
@@ -372,7 +457,7 @@ export default function CadModeView({
         className="render-canvas cad-orbit-canvas"
         aria-label={`${floor.label} 3D CAD view`}
         title="Drag to orbit · Scroll to zoom · Right-drag to pan"
-        onClick={pathwayEditorActive ? addDraftPoint : selectDevice}
+        onClick={pathwayEditorActive ? addDraftPoint : selectWorkspaceElement}
       />
       <VisualizationControls
         ifcAppearance={ifcAppearance}

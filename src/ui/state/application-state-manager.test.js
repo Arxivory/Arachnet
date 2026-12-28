@@ -230,6 +230,112 @@ describe("ApplicationStateManager", () => {
     })).toThrow(/40% design ceiling/);
   });
 
+  test("edits a pathway junction and updates an existing cable route without rerouting", () => {
+    const state = new ApplicationStateManager({ seedDemoTopology: false });
+    state.addBimImport({
+      id: "import-1",
+      sourceFilename: "building.ifc",
+      floors: [{
+        id: "path-floor",
+        sourceFloorId: "floor-guid",
+        label: "Path floor",
+        zMin: 0,
+        zMax: 3.2,
+      }],
+      graph: { nodes: [], edges: [] },
+    });
+    const first = state.addDeviceFromProfile("generic-desktop-pc", "path-floor");
+    const second = state.addDeviceFromProfile("generic-desktop-pc", "path-floor");
+    state.connectEthernet(
+      [...first.ports.values()][0].id,
+      [...second.ports.values()][0].id,
+      { autoRoute: false }
+    );
+    state.addManualPathway({
+      floorId: "path-floor",
+      points: [[3, 3, 0.5], [5, 3, 0.5], [7, 3, 0.5]],
+      conduitType: "metal-tray",
+      capacityMm2: 1000,
+    });
+    state.routeCables({ floorId: "path-floor" });
+    const junctionId = "manual-pathway-1:junction-2";
+    const routeSpy = jest.spyOn(state.conduitRouter, "route");
+
+    state.selectPathwayElement("junction", junctionId);
+    state.updatePathwayJunctionPosition(junctionId, [5, 4, 0.5]);
+
+    expect(routeSpy).not.toHaveBeenCalled();
+    expect(state.getSnapshot().selectedPathwayElement).toEqual({
+      type: "junction",
+      id: junctionId,
+    });
+    expect(state.getSnapshot().junctions.find(({ id }) => id === junctionId))
+      .toMatchObject({ editable: true, position: [5, 4, 0.5], floorId: "path-floor" });
+    expect(state.getSnapshot().pathways.find(({ id }) =>
+      id === "manual-pathway-1:segment-junction-1-junction-2"
+    ).end).toEqual([5, 4, 0.5]);
+    const link = state.getSnapshot().links[0];
+    expect(link.routePoints).toContainEqual([5, 4, 0.5]);
+
+    state.deletePathwayJunction(junctionId);
+    expect(state.getSnapshot().manualPathways[0].points).toEqual([
+      [3, 3, 0.5],
+      [7, 3, 0.5],
+    ]);
+    expect(state.getSnapshot().pathways
+      .filter(({ sourceType }) => sourceType === "manual")
+      .map(({ id }) => id)).toEqual([
+      "manual-pathway-1:segment-junction-1-junction-3",
+    ]);
+    expect(state.getSnapshot().links[0]).toMatchObject({
+      routingAlgorithm: null,
+      routePoints: [],
+    });
+  });
+
+  test("edits and deletes imported BIM pathway nodes and their connected edges", () => {
+    const state = new ApplicationStateManager({ seedDemoTopology: false });
+    state.addBimImport({
+      id: "import-1",
+      sourceFilename: "building.ifc",
+      floors: [{
+        id: "bim-floor",
+        sourceFloorId: "floor-guid",
+        label: "BIM floor",
+        zMin: 0,
+        zMax: 3.2,
+      }],
+      graph: {
+        nodes: [
+          { id: "a", position_m: [0, 0, 1], floor_id: "floor-guid" },
+          { id: "b", position_m: [2, 0, 1], floor_id: "floor-guid" },
+        ],
+        edges: [{
+          id: "edge-ab",
+          source: "a",
+          target: "b",
+          floor_id: "floor-guid",
+          conduit_type: "metal-tray",
+          capacity_mm2: 1000,
+          max_fill_ratio: 0.4,
+        }],
+      },
+    });
+
+    state.updatePathwayJunctionPosition("import-1:a", [0, 1, 1]);
+    state.updatePathwaySegment("import-1:edge-ab", { capacityMm2: 1200 });
+
+    expect(state.getSnapshot().junctions.find(({ id }) => id === "import-1:a").position)
+      .toEqual([0, 1, 1]);
+    expect(state.getSnapshot().pathways.find(({ id }) => id === "import-1:edge-ab").capacityMm2)
+      .toBe(1200);
+    state.selectPathwayElement("junction", "import-1:a");
+    state.deletePathwayJunction("import-1:a");
+    expect(state.getSnapshot().junctions.some(({ id }) => id === "import-1:a")).toBe(false);
+    expect(state.getSnapshot().pathways.some(({ id }) => id === "import-1:edge-ab")).toBe(false);
+    expect(state.getSnapshot().selectedPathwayElement).toBeNull();
+  });
+
   test("seeds the workspace with real networking devices and links", () => {
     const state = new ApplicationStateManager();
     const snapshot = state.getSnapshot();

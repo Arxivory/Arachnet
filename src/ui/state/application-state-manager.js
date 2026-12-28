@@ -126,8 +126,10 @@ export class ApplicationStateManager {
     this.placements = new Map();
     this.listeners = new Set();
     this.selectedDeviceId = null;
+    this.selectedPathwayElement = null;
     this.nextDeviceNumber = 1;
     this.nextLinkNumber = 1;
+    this.nextManualPathwayNumber = 1;
     this.nextPingSequence = 1;
     this.pingResults = [];
     this.snapshot = null;
@@ -266,12 +268,19 @@ export class ApplicationStateManager {
     const junctions = [...this.conduitRouter.junctions.values()].map((junction) => ({
       ...junction,
       position: [...junction.position],
+      sourceReferences: (junction.sourceReferences ?? []).map((reference) => ({ ...reference })),
+      editable: (junction.sourceReferences ?? []).length > 0,
+      connectedSegmentIds: (this.conduitRouter.adjacency.get(junction.id) ?? [])
+        .map((segment) => segment.id),
     }));
     const junctionById = new Map(junctions.map((junction) => [junction.id, junction]));
     const pathways = [...this.conduitRouter.segments.values()].map((segment) => ({
       id: segment.id,
       floorId: segment.floorId ?? null,
       conduitType: segment.conduitType ?? "conduit",
+      sourceType: segment.manualPathwayId ? "manual" : segment.sourceImportId ? "bim" : "demo",
+      sourceId: segment.manualPathwayId ?? segment.sourceEdgeId ?? segment.id,
+      editable: Boolean(segment.manualPathwayId || segment.sourceImportId),
       capacityMm2: segment.capacityMm2,
       maxFillRatio: segment.maxFillRatio,
       usedCrossSectionMm2: segment.usedCrossSectionMm2 ?? 0,
@@ -310,6 +319,9 @@ export class ApplicationStateManager {
         },
       ])),
       selectedDeviceId: this.selectedDeviceId,
+      selectedPathwayElement: this.selectedPathwayElement
+        ? { ...this.selectedPathwayElement }
+        : null,
       pingResults: this.pingResults.map((result) => ({ ...result })),
     };
     this.listeners.forEach((listener) => listener());
@@ -386,6 +398,7 @@ export class ApplicationStateManager {
           kind: node.kind,
           floorId: node.floor_id,
           position: [...node.position_m],
+          sourceReferences: [{ kind: "bim", importId: bimImport.id, nodeId: node.id }],
         });
       }
       for (const edge of bimImport.edges) {
@@ -402,6 +415,8 @@ export class ApplicationStateManager {
           conduitType: edge.conduit_type ?? "conduit",
           capacityMm2: edge.capacity_mm2,
           maxFillRatio: edge.max_fill_ratio ?? 0.4,
+          sourceImportId: bimImport.id,
+          sourceEdgeId: edge.id,
         });
       }
     }
@@ -435,11 +450,18 @@ export class ApplicationStateManager {
             junction.position[2] - position[2]
           ) <= 0.1
         );
+        const sourceReference = {
+          kind: "manual",
+          pathwayId: pathway.id,
+          pointIndex: index,
+        };
         if (existing) {
           if (pathway.conduitType === "riser") existing.kind = "riser-drop";
+          existing.sourceReferences ??= [];
+          existing.sourceReferences.push(sourceReference);
           return existing.id;
         }
-        const id = `${pathway.id}:junction-${index + 1}`;
+        const id = pathway.pointIds?.[index] ?? `${pathway.id}:junction-${index + 1}`;
         junctions.push({
           id,
           kind: pathway.conduitType === "riser" ? "riser-drop"
@@ -447,6 +469,7 @@ export class ApplicationStateManager {
               : "intersection",
           floorId,
           position: [...position],
+          sourceReferences: [sourceReference],
         });
         return id;
       });
@@ -457,14 +480,17 @@ export class ApplicationStateManager {
         const segmentFloorId = startJunction.floorId === endJunction.floorId
           ? startJunction.floorId
           : pathway.floorId;
+        const startPointId = nodeIds[index].slice(nodeIds[index].lastIndexOf(":") + 1);
+        const endPointId = nodeIds[index + 1].slice(nodeIds[index + 1].lastIndexOf(":") + 1);
         segments.push({
-          id: `${pathway.id}:segment-${index + 1}`,
+          id: `${pathway.id}:segment-${startPointId}-${endPointId}`,
           floorId: segmentFloorId,
           startJunctionId: nodeIds[index],
           endJunctionId: nodeIds[index + 1],
           conduitType: pathway.conduitType,
           capacityMm2: pathway.capacityMm2,
           maxFillRatio: pathway.maxFillRatio,
+          manualPathwayId: pathway.id,
         });
       }
     }
@@ -472,8 +498,45 @@ export class ApplicationStateManager {
     return new ConduitRouter({ junctions, segments });
   }
 
-  rebuildConduitRouter() {
+  rebuildConduitRouter({ rerouteExisting = true, discardInvalidRoutes = false } = {}) {
     const nextRouter = this.createConduitRouter();
+    if (!rerouteExisting) {
+      const invalidRoutes = new Set();
+      for (const link of this.networkManager.topology.links.values()) {
+        if (!link.routingAlgorithm) continue;
+        const valid = link.junctionIds.every((id) => nextRouter.junctions.has(id)) &&
+          link.conduitSegmentIds.every((id) => nextRouter.segments.has(id));
+        if (!valid) {
+          if (!discardInvalidRoutes) {
+            throw new Error(`Pathway edit would invalidate the existing route for ${link.id}.`);
+          }
+          invalidRoutes.add(link);
+          continue;
+        }
+        nextRouter.reserveRoute(link.id, {
+          segmentIds: link.conduitSegmentIds,
+        }, link.cableAreaMm2);
+      }
+
+      this.conduitRouter = nextRouter;
+      for (const link of this.networkManager.topology.links.values()) {
+        if (invalidRoutes.has(link)) {
+          link.routePoints = [];
+          link.junctionIds = [];
+          link.conduitSegmentIds = [];
+          link.routingAlgorithm = null;
+          continue;
+        }
+        if (!link.routingAlgorithm) continue;
+        link.routePoints = [
+          link.routePoints[0],
+          ...link.junctionIds.map((id) => [...nextRouter.junctions.get(id).position]),
+          link.routePoints[link.routePoints.length - 1],
+        ];
+      }
+      return;
+    }
+
     const routeUpdates = [];
     for (const link of this.networkManager.topology.links.values()) {
       if (!link.routingAlgorithm) continue;
@@ -552,18 +615,23 @@ export class ApplicationStateManager {
     }
 
     const pathway = {
-      id: `manual-pathway-${this.manualPathways.length + 1}`,
+      id: `manual-pathway-${this.nextManualPathwayNumber}`,
       floorId,
       conduitType,
       capacityMm2,
       maxFillRatio,
       points: normalizedPoints,
+      pointIds: normalizedPoints.map((_, index) =>
+        `manual-pathway-${this.nextManualPathwayNumber}:junction-${index + 1}`
+      ),
     };
+    this.nextManualPathwayNumber += 1;
     this.manualPathways.push(pathway);
     try {
       this.rebuildConduitRouter();
     } catch (error) {
       this.manualPathways.pop();
+      this.nextManualPathwayNumber -= 1;
       throw error;
     }
     this.publish();
@@ -707,8 +775,198 @@ export class ApplicationStateManager {
     if (deviceId !== null && !this.networkManager.topology.devices.has(deviceId)) {
       throw new Error(`Unknown network device: ${deviceId}`);
     }
-    if (this.selectedDeviceId === deviceId) return;
+    if (this.selectedDeviceId === deviceId && !this.selectedPathwayElement) return;
     this.selectedDeviceId = deviceId;
+    this.selectedPathwayElement = null;
+    this.publish();
+  }
+
+  selectPathwayElement(type, id) {
+    if (!["junction", "segment"].includes(type)) {
+      throw new TypeError(`Unsupported pathway selection type: ${type}`);
+    }
+    const collection = type === "junction"
+      ? this.conduitRouter.junctions
+      : this.conduitRouter.segments;
+    if (!collection.has(id)) throw new Error(`Unknown pathway ${type}: ${id}`);
+    if (this.selectedPathwayElement?.type === type &&
+      this.selectedPathwayElement.id === id && this.selectedDeviceId === null) return;
+    this.selectedDeviceId = null;
+    this.selectedPathwayElement = { type, id };
+    this.publish();
+  }
+
+  updatePathwayJunctionPosition(junctionId, position) {
+    const junction = this.conduitRouter.junctions.get(junctionId);
+    if (!junction) throw new Error(`Unknown pathway junction: ${junctionId}`);
+    if (!junction.sourceReferences?.length) {
+      throw new TypeError(`Pathway junction ${junctionId} is not editable.`);
+    }
+    const nextPosition = validateTransformVector(position, "Pathway junction position");
+    const affectedManualPathways = new Map();
+    for (const reference of junction.sourceReferences) {
+      if (reference.kind !== "manual") continue;
+      const pathway = this.manualPathways.find((item) => item.id === reference.pathwayId);
+      if (!pathway) throw new Error(`Unknown manual pathway: ${reference.pathwayId}`);
+      const points = affectedManualPathways.get(pathway.id) ?? pathway.points.map((point) => [...point]);
+      points[reference.pointIndex] = nextPosition;
+      affectedManualPathways.set(pathway.id, points);
+    }
+    for (const [pathwayId, points] of affectedManualPathways) {
+      const pathway = this.manualPathways.find((item) => item.id === pathwayId);
+      if (pathway.conduitType !== "riser" && points.some((point) =>
+        Math.abs(point[2] - points[0][2]) > 0.1
+      )) {
+        throw new TypeError("Only riser pathways can contain junctions at different elevations.");
+      }
+    }
+
+    junction.position = nextPosition;
+    for (const reference of junction.sourceReferences) {
+      if (reference.kind === "manual") {
+        const pathway = this.manualPathways.find((item) => item.id === reference.pathwayId);
+        pathway.points[reference.pointIndex] = [...nextPosition];
+      } else if (reference.kind === "bim") {
+        const bimImport = this.bimImports.find((item) => item.id === reference.importId);
+        const node = bimImport?.nodes.find((item) => item.id === reference.nodeId);
+        if (!node) throw new Error(`Unknown BIM pathway junction: ${reference.nodeId}`);
+        node.position_m = [...nextPosition];
+      }
+    }
+    for (const segment of this.conduitRouter.segments.values()) {
+      if (segment.startJunctionId !== junctionId && segment.endJunctionId !== junctionId) continue;
+      const start = this.conduitRouter.junctions.get(segment.startJunctionId).position;
+      const end = this.conduitRouter.junctions.get(segment.endJunctionId).position;
+      segment.lengthMeters = Math.hypot(
+        end[0] - start[0],
+        end[1] - start[1],
+        end[2] - start[2]
+      );
+    }
+    for (const link of this.networkManager.topology.links.values()) {
+      const junctionIndex = link.junctionIds.indexOf(junctionId);
+      if (junctionIndex >= 0) link.routePoints[junctionIndex + 1] = [...nextPosition];
+    }
+    this.publish();
+  }
+
+  updatePathwaySegment(segmentId, updates) {
+    const segment = this.conduitRouter.segments.get(segmentId);
+    if (!segment) throw new Error(`Unknown pathway segment: ${segmentId}`);
+    if (!segment.manualPathwayId && !segment.sourceImportId) {
+      throw new TypeError(`Pathway segment ${segmentId} is not editable.`);
+    }
+    const nextConduitType = updates.conduitType ?? segment.conduitType;
+    const nextCapacity = updates.capacityMm2 === undefined
+      ? segment.capacityMm2
+      : updates.capacityMm2;
+    const nextFillRatio = updates.maxFillRatio ?? segment.maxFillRatio;
+    if (!MANUAL_PATHWAY_TYPES.has(nextConduitType) &&
+      nextConduitType !== "conduit") {
+      throw new TypeError(`Unsupported pathway type: ${nextConduitType}`);
+    }
+    if (nextCapacity !== null && (!Number.isFinite(nextCapacity) || nextCapacity <= 0)) {
+      throw new TypeError("Pathway capacity must be a positive number of square millimeters.");
+    }
+    if (!Number.isFinite(nextFillRatio) || nextFillRatio <= 0 || nextFillRatio > 0.4) {
+      throw new RangeError("Pathway fill ratio must be positive and no greater than the 40% design ceiling.");
+    }
+
+    let source;
+    if (segment.manualPathwayId) {
+      source = this.manualPathways.find((item) => item.id === segment.manualPathwayId);
+    } else {
+      const bimImport = this.bimImports.find((item) => item.id === segment.sourceImportId);
+      source = bimImport?.edges.find((item) => item.id === segment.sourceEdgeId);
+    }
+    if (!source) throw new Error(`Could not find the source for pathway segment ${segmentId}.`);
+    const previous = {
+      conduitType: source.conduitType ?? source.conduit_type ?? "conduit",
+      capacityMm2: source.capacityMm2 ?? source.capacity_mm2 ?? null,
+      maxFillRatio: source.maxFillRatio ?? source.max_fill_ratio ?? 0.4,
+    };
+    if (segment.manualPathwayId) {
+      Object.assign(source, {
+        conduitType: nextConduitType,
+        capacityMm2: nextCapacity,
+        maxFillRatio: nextFillRatio,
+      });
+    } else {
+      Object.assign(source, {
+        conduit_type: nextConduitType,
+        capacity_mm2: nextCapacity,
+        max_fill_ratio: nextFillRatio,
+      });
+    }
+    try {
+      this.rebuildConduitRouter({ rerouteExisting: false });
+    } catch (error) {
+      if (segment.manualPathwayId) {
+        Object.assign(source, previous);
+      } else {
+        Object.assign(source, {
+          conduit_type: previous.conduitType,
+          capacity_mm2: previous.capacityMm2,
+          max_fill_ratio: previous.maxFillRatio,
+        });
+      }
+      throw error;
+    }
+    this.publish();
+  }
+
+  deletePathwayJunction(junctionId) {
+    const junction = this.conduitRouter.junctions.get(junctionId);
+    if (!junction) throw new Error(`Unknown pathway junction: ${junctionId}`);
+    if (!junction.sourceReferences?.length) {
+      throw new TypeError(`Pathway junction ${junctionId} is not editable.`);
+    }
+    const refs = junction.sourceReferences.map((reference) => ({ ...reference }));
+    for (const reference of refs) {
+      if (reference.kind === "manual") {
+        const pathwayIndex = this.manualPathways.findIndex((item) => item.id === reference.pathwayId);
+        if (pathwayIndex < 0) continue;
+        const pathway = this.manualPathways[pathwayIndex];
+        pathway.points.splice(reference.pointIndex, 1);
+        pathway.pointIds?.splice(reference.pointIndex, 1);
+        if (pathway.points.length < 2) this.manualPathways.splice(pathwayIndex, 1);
+      } else if (reference.kind === "bim") {
+        const bimImport = this.bimImports.find((item) => item.id === reference.importId);
+        if (!bimImport) continue;
+        bimImport.nodes = bimImport.nodes.filter((node) => node.id !== reference.nodeId);
+        bimImport.edges = bimImport.edges.filter((edge) =>
+          edge.source !== reference.nodeId && edge.target !== reference.nodeId
+        );
+      }
+    }
+    try {
+      this.rebuildConduitRouter({
+        rerouteExisting: false,
+        discardInvalidRoutes: true,
+      });
+    } catch (error) {
+      throw error;
+    }
+    this.selectedPathwayElement = null;
+    this.publish();
+  }
+
+  deletePathwaySegment(segmentId) {
+    const segment = this.conduitRouter.segments.get(segmentId);
+    if (!segment) throw new Error(`Unknown pathway segment: ${segmentId}`);
+    if (segment.manualPathwayId) {
+      this.manualPathways = this.manualPathways.filter(
+        (pathway) => pathway.id !== segment.manualPathwayId
+      );
+    } else if (segment.sourceImportId) {
+      const bimImport = this.bimImports.find((item) => item.id === segment.sourceImportId);
+      if (!bimImport) throw new Error(`Unknown BIM import: ${segment.sourceImportId}`);
+      bimImport.edges = bimImport.edges.filter((edge) => edge.id !== segment.sourceEdgeId);
+    } else {
+      throw new TypeError(`Pathway segment ${segmentId} is not editable.`);
+    }
+    this.rebuildConduitRouter({ rerouteExisting: false, discardInvalidRoutes: true });
+    this.selectedPathwayElement = null;
     this.publish();
   }
 

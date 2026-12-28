@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader";
 import Topbar from "./Topbar";
 import Toolbar from "./Toolbar/Toolbar";
@@ -89,6 +89,33 @@ export default function App() {
   const selectedDevice = visibleDevices.find(
     ({ id }) => id === applicationState.selectedDeviceId
   ) ?? null;
+  const selectedPathwayElement = applicationState.selectedPathwayElement;
+  const selectedJunction = selectedPathwayElement?.type === "junction"
+    ? applicationState.junctions.find(({ id }) => id === selectedPathwayElement.id) ?? null
+    : null;
+  const connectedPathways = useMemo(() => {
+    if (!selectedJunction) return [];
+    const connectedIds = new Set(selectedJunction.connectedSegmentIds ?? []);
+    return applicationState.pathways.filter(({ id }) => connectedIds.has(id));
+  }, [applicationState.pathways, selectedJunction]);
+  const selectedPathway = selectedPathwayElement?.type === "segment"
+    ? applicationState.pathways.find(({ id }) => id === selectedPathwayElement.id) ?? null
+    : null;
+  const hierarchyJunctions = useMemo(() => {
+    if (viewState.mode === VIEW_MODES.INTERACTIVE) return applicationState.junctions;
+    return applicationState.junctions.filter((junction) =>
+      junction.floorId === viewState.floorId
+    );
+  }, [applicationState.junctions, viewState.floorId, viewState.mode]);
+  const hierarchyPathways = useMemo(() => {
+    if (viewState.mode === VIEW_MODES.INTERACTIVE) return applicationState.pathways;
+    const floorJunctionIds = new Set(hierarchyJunctions.map(({ id }) => id));
+    return applicationState.pathways.filter((pathway) =>
+      pathway.floorId === viewState.floorId ||
+      floorJunctionIds.has(pathway.startJunctionId) ||
+      floorJunctionIds.has(pathway.endJunctionId)
+    );
+  }, [applicationState.pathways, hierarchyJunctions, viewState.floorId, viewState.mode]);
   const [interactionMode, setInteractionMode] = useState("select");
   const [importedModels, setImportedModels] = useState([]);
   const [pathwayEditorActive, setPathwayEditorActive] = useState(false);
@@ -207,6 +234,7 @@ export default function App() {
             deviceModels={deviceModels}
             junctions={applicationState.junctions}
             pathways={applicationState.pathways}
+            selectedPathwayElement={selectedPathwayElement}
             engineeringDetail={engineeringDetail}
             ifcAppearance={ifcAppearance}
             onIfcAppearanceChange={setIfcAppearance}
@@ -217,6 +245,9 @@ export default function App() {
             selectedDeviceId={applicationState.selectedDeviceId}
             gizmoMode={gizmoMode}
             onSelectDevice={(deviceId) => stateManager.selectDevice(deviceId)}
+            onSelectPathwayElement={(type, id) => stateManager.selectPathwayElement(type, id)}
+            onTransformPathwayJunction={(junctionId, position) =>
+              stateManager.updatePathwayJunctionPosition(junctionId, position)}
             onMoveDevice={(deviceId, coordinateSpace, position, spatialPosition) =>
               stateManager.moveDeviceInView(deviceId, coordinateSpace, position, spatialPosition)}
             onTransformChange={(deviceId, transform) =>
@@ -238,13 +269,20 @@ export default function App() {
         <div className="right-panel">
           <HierarchyPanel
             devices={visibleDevices}
+            junctions={hierarchyJunctions}
+            pathways={hierarchyPathways}
             floors={applicationState.floors}
             groupByFloor={viewState.mode === "interactive"}
             selectedDeviceId={applicationState.selectedDeviceId}
+            selectedPathwayElement={applicationState.selectedPathwayElement}
             onSelectDevice={(deviceId) => stateManager.selectDevice(deviceId)}
+            onSelectPathwayElement={(type, id) => stateManager.selectPathwayElement(type, id)}
           />
           <PropertiesPanel
             device={selectedDevice}
+            junction={selectedJunction}
+            pathway={selectedPathway}
+            connectedPathways={connectedPathways}
             floors={stateManager.floors}
             links={applicationState.links}
             onRename={(deviceId, name) => stateManager.renameDevice(deviceId, name)}
@@ -268,6 +306,14 @@ export default function App() {
             onPing={(deviceId, interfaceId, destinationIp, options) =>
               stateManager.ping(deviceId, interfaceId, destinationIp, options)}
             pingResults={applicationState.pingResults}
+            onPathwayPositionChange={(junctionId, position) =>
+              stateManager.updatePathwayJunctionPosition(junctionId, position)}
+            onUpdatePathway={(segmentId, updates) =>
+              stateManager.updatePathwaySegment(segmentId, updates)}
+            onDeletePathwayJunction={(junctionId) =>
+              stateManager.deletePathwayJunction(junctionId)}
+            onDeletePathway={(segmentId) =>
+              stateManager.deletePathwaySegment(segmentId)}
           />
         </div>
       </div>

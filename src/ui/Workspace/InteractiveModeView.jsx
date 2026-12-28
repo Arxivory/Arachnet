@@ -9,6 +9,12 @@ import {
 } from "../../core/rendering-engine/visualization-settings";
 import VisualizationControls from "./VisualizationControls";
 import {
+  createCablePreviewIndex,
+  createPathwayPreviewIndex,
+  updateCableJunctionPreview,
+  updatePathwayJunctionPreview,
+} from "./pathway-visualization";
+import {
   createDemoFloorModel,
   createDemoLinkModel,
   createSpatialPathwayModel,
@@ -46,8 +52,11 @@ export default function InteractiveModeView({
   renderProfile = "balanced",
   onRenderProfileChange,
   selectedDeviceId = null,
+  selectedPathwayElement = null,
   gizmoMode = "translate",
   onSelectDevice,
+  onSelectPathwayElement,
+  onTransformPathwayJunction,
   onTransformChange,
   active = false,
 }) {
@@ -62,6 +71,9 @@ export default function InteractiveModeView({
   const keyLightRef = useRef(null);
   const modelsRef = useRef([]);
   const deviceModelsRef = useRef([]);
+  const pathwayModelsRef = useRef([]);
+  const pathwayPreviewIndexesRef = useRef([]);
+  const cablePreviewIndexRef = useRef(null);
   const deviceAssetsRef = useRef(deviceModels);
   const linkModelRef = useRef(null);
   const framedImportKeyRef = useRef("");
@@ -72,6 +84,7 @@ export default function InteractiveModeView({
   const junctionsRef = useRef(junctions);
   const pathwaysRef = useRef(pathways);
   const onTransformChangeRef = useRef(onTransformChange);
+  const onTransformPathwayJunctionRef = useRef(onTransformPathwayJunction);
   const devicesByIdRef = useRef(new Map(devices.map((device) => [device.id, device])));
   devicesRef.current = devices;
   deviceAssetsRef.current = deviceModels;
@@ -81,6 +94,7 @@ export default function InteractiveModeView({
   junctionsRef.current = junctions;
   pathwaysRef.current = pathways;
   onTransformChangeRef.current = onTransformChange;
+  onTransformPathwayJunctionRef.current = onTransformPathwayJunction;
   devicesByIdRef.current = new Map(devices.map((device) => [device.id, device]));
   const floorGeometryKey = useMemo(() => JSON.stringify(
     floors.map(({ id, zMin, zMax }) => ({ id, zMin, zMax }))
@@ -138,11 +152,44 @@ export default function InteractiveModeView({
       controllerRef.current = new FpsController({ moveSpeed: 5 });
       const transformControls = new TransformControls(world.camera, canvas);
       world.scene.add(transformControls.getHelper());
-      transformControls.addEventListener("change", () => world.render());
+      transformControls.addEventListener("change", () => {
+        const object = transformControls.object;
+        if (object?.userData.junctionId) {
+          for (const pathwayIndex of pathwayPreviewIndexesRef.current) {
+            updatePathwayJunctionPreview(
+              pathwayIndex,
+              object.userData.junctionId,
+              object.position.toArray()
+            );
+          }
+          updateCableJunctionPreview(
+            cablePreviewIndexRef.current,
+            object.userData.junctionId,
+            object.position.toArray()
+          );
+        }
+        world.render();
+      });
       transformControls.addEventListener("dragging-changed", (event) => {
         if (event.value) controllerRef.current?.keys.clear();
         if (event.value || !transformControls.object) return;
         const object = transformControls.object;
+        if (object.userData.junctionId) {
+          try {
+            onTransformPathwayJunctionRef.current?.(
+              object.userData.junctionId,
+              object.position.toArray()
+            );
+            setRenderError("");
+          } catch (error) {
+            const junction = junctionsRef.current.find(
+              ({ id }) => id === object.userData.junctionId
+            );
+            if (junction) object.position.fromArray(junction.position);
+            setRenderError(error.message);
+          }
+          return;
+        }
         try {
           const result = onTransformChangeRef.current?.(object.userData.deviceId, {
             position: object.position.toArray(),
@@ -199,6 +246,9 @@ export default function InteractiveModeView({
       modelsRef.current.forEach(disposeObject);
       modelsRef.current = [];
       deviceModelsRef.current = [];
+      pathwayModelsRef.current = [];
+      pathwayPreviewIndexesRef.current = [];
+      cablePreviewIndexRef.current = null;
       importedModelClonesRef.current.forEach(disposeIfcOverrides);
       importedModelClonesRef.current = [];
       disposeObject(linkModelRef.current);
@@ -254,10 +304,15 @@ export default function InteractiveModeView({
           junctionsRef.current,
           pathwaysRef.current,
           floor,
-          { engineeringDetail }
+          {
+            engineeringDetail,
+            selectedJunctionId: selectedPathwayElement?.type === "junction"
+              ? selectedPathwayElement.id
+              : null,
+          }
         );
         content.add(model, pathwayModel);
-        return { content, owned: [model, pathwayModel] };
+        return { content, owned: [model, pathwayModel], pathwayModel };
       });
       nextContents.forEach(({ content }, index) => {
         const floorId = currentFloors[index].id;
@@ -266,11 +321,14 @@ export default function InteractiveModeView({
       modelsRef.current.forEach(disposeObject);
       modelsRef.current = nextContents.flatMap(({ owned }) => owned);
       deviceModelsRef.current = nextContents.map(({ owned }) => owned[0]);
+      pathwayModelsRef.current = nextContents.map(({ pathwayModel }) => pathwayModel);
+      pathwayPreviewIndexesRef.current = pathwayModelsRef.current.map(createPathwayPreviewIndex);
       previousImportedModels.forEach(disposeIfcOverrides);
       importedModelClonesRef.current = nextImportedModels;
       if (linkModelRef.current) world.scene.remove(linkModelRef.current);
       disposeObject(linkModelRef.current);
       linkModelRef.current = createDemoLinkModel(linksRef.current);
+      cablePreviewIndexRef.current = createCablePreviewIndex(linkModelRef.current);
       world.addGlobalContent(linkModelRef.current);
       if (framedImportKeyRef.current !== importedGeometryKey &&
         world.frameCameraToFloors()) {
@@ -290,14 +348,30 @@ export default function InteractiveModeView({
     linkGeometryKey,
     pathwayGeometryKey,
     selectedDeviceId,
+    selectedPathwayElement,
   ]);
 
   useEffect(() => {
     const controls = transformControlsRef.current;
     if (!controls) return;
     controls.detach();
-    controls.setMode(gizmoMode);
-    if (selectedDeviceId) {
+    if (selectedPathwayElement?.type === "junction") {
+      controls.setMode("translate");
+      const marker = pathwayModelsRef.current
+        .map((model) => {
+          let found = null;
+          model.traverse((object) => {
+            if (!found && object.userData.junctionId === selectedPathwayElement.id &&
+              object.userData.editable) {
+              found = object;
+            }
+          });
+          return found;
+        })
+        .find(Boolean);
+      if (marker) controls.attach(marker);
+    } else if (selectedDeviceId) {
+      controls.setMode(gizmoMode);
       for (const model of deviceModelsRef.current) {
         model.traverse((object) => {
           if (object.userData.deviceId === selectedDeviceId) controls.attach(object);
@@ -305,7 +379,7 @@ export default function InteractiveModeView({
       }
     }
     worldRef.current?.render();
-  }, [deviceGeometryKey, gizmoMode, selectedDeviceId]);
+  }, [deviceGeometryKey, gizmoMode, selectedDeviceId, selectedPathwayElement]);
 
   useEffect(() => {
     if (!active || !worldRef.current || !controllerRef.current) return undefined;
@@ -346,6 +420,22 @@ export default function InteractiveModeView({
     );
     const raycaster = new THREE.Raycaster();
     raycaster.setFromCamera(pointer, world.camera);
+    const pathwayHit = raycaster.intersectObjects(pathwayModelsRef.current, true)
+      .find(({ object }) => {
+        let current = object;
+        while (current && !current.userData.junctionId) current = current.parent;
+        return Boolean(current?.userData.junctionId);
+      });
+    if (pathwayHit) {
+      let selectedObject = pathwayHit.object;
+      while (selectedObject && !selectedObject.userData.junctionId) selectedObject = selectedObject.parent;
+      onSelectPathwayElement?.("junction", selectedObject.userData.junctionId);
+      event.preventDefault();
+      if (canvas.ownerDocument.pointerLockElement === canvas) {
+        canvas.ownerDocument.exitPointerLock?.();
+      }
+      return;
+    }
     const hit = raycaster.intersectObjects(deviceModelsRef.current, true).find(({ object }) => {
       let current = object;
       while (current && !current.userData.deviceId) current = current.parent;

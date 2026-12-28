@@ -21,8 +21,11 @@ export default function Workspace({
   links = EMPTY_LINKS,
   placements = EMPTY_PLACEMENTS,
   selectedDeviceId = null,
+  selectedPathwayElement = null,
   gizmoMode = "translate",
   onSelectDevice,
+  onSelectPathwayElement,
+  onTransformPathwayJunction,
   onMoveDevice,
   onTransformChange,
   onAddDevice,
@@ -151,8 +154,11 @@ export default function Workspace({
                 onRenderProfileChange={onRenderProfileChange}
                 pathwayEditorActive={pathwayEditorActive}
                 selectedDeviceId={selectedDeviceId}
+                selectedPathwayElement={selectedPathwayElement}
                 gizmoMode={gizmoMode}
                 onSelectDevice={onSelectDevice}
+                onSelectPathwayElement={onSelectPathwayElement}
+                onTransformPathwayJunction={onTransformPathwayJunction}
                 onTransformChange={onTransformChange}
                 onAddManualPathway={onAddManualPathway}
                 onClosePathwayEditor={onClosePathwayEditor}
@@ -174,8 +180,11 @@ export default function Workspace({
                 renderProfile={renderProfile}
                 onRenderProfileChange={onRenderProfileChange}
                 selectedDeviceId={selectedDeviceId}
+                selectedPathwayElement={selectedPathwayElement}
                 gizmoMode={gizmoMode}
                 onSelectDevice={onSelectDevice}
+                onSelectPathwayElement={onSelectPathwayElement}
+                onTransformPathwayJunction={onTransformPathwayJunction}
                 onTransformChange={onTransformChange}
                 active={viewState.mode === VIEW_MODES.INTERACTIVE}
               />

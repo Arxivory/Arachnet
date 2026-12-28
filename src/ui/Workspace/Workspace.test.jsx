@@ -20,8 +20,18 @@ jest.mock("./LogicalModeView", () => (props) => (
 ));
 jest.mock("./PhysicalModeView", () => () => <div>Physical floorplan canvas</div>);
 jest.mock("./CadModeView", () => (props) => (
-  <div data-testid="cad-canvas" data-engineering-detail={String(props.engineeringDetail)}>
+  <div
+    data-testid="cad-canvas"
+    data-engineering-detail={String(props.engineeringDetail)}
+    data-selected-pathway={props.selectedPathwayElement?.id ?? ""}
+  >
     3D CAD canvas
+    <button
+      type="button"
+      onClick={() => props.onSelectPathwayElement?.("junction", "junction-1")}
+    >
+      Select pathway junction
+    </button>
   </div>
 ));
 jest.mock("./InteractiveModeView", () => (props) => (
@@ -97,6 +107,26 @@ describe("rendering workspace UI", () => {
     act(() => controller.setMode("interactive"));
     expect(screen.getByTestId("interactive-canvas"))
       .toHaveAttribute("data-engineering-detail", "true");
+  });
+
+  test("passes pathway selection into CAD and routes workspace point selections upward", () => {
+    const controller = new ViewController({ floorId: "floor-1" });
+    const onSelectPathwayElement = jest.fn();
+    render(
+      <Workspace
+        viewController={controller}
+        selectedPathwayElement={{ type: "junction", id: "junction-1" }}
+        onSelectPathwayElement={onSelectPathwayElement}
+      />
+    );
+
+    expect(screen.getByTestId("cad-canvas")).toHaveAttribute(
+      "data-selected-pathway",
+      "junction-1"
+    );
+    act(() => controller.setMode("cad"));
+    fireEvent.click(screen.getByRole("button", { name: "Select pathway junction" }));
+    expect(onSelectPathwayElement).toHaveBeenCalledWith("junction", "junction-1");
   });
 
   test("floor selection is available for floor modes and remembered after Interactive", () => {

@@ -6,6 +6,12 @@ import {
   DEMO_DEVICE_SEEDS,
   DEMO_FLOORS,
 } from "./demo-data";
+import {
+  createCablePreviewIndex,
+  createPathwayPreviewIndex,
+  updateCableJunctionPreview,
+  updatePathwayJunctionPreview,
+} from "./pathway-visualization";
 
 test("demo floorplan placements use the same inverted world-Y axis as the plan projection", () => {
   for (const device of DEMO_DEVICE_SEEDS) {
@@ -136,6 +142,66 @@ test("keeps schematic cable pathway lines as the default visualization", () => {
 
   expect(model.children).toHaveLength(1);
   expect(model.children[0].isLine).toBe(true);
+});
+
+test("updates only connected pathway and cable geometry during junction drag previews", () => {
+  const junctions = [
+    { id: "a", position: [0, 0, 2], editable: true },
+    { id: "b", position: [2, 0, 2], editable: true },
+  ];
+  const pathwayModel = createSpatialPathwayModel(junctions, [{
+    id: "tray-1",
+    floorId: "floor-1",
+    conduitType: "metal-tray",
+    start: junctions[0].position,
+    end: junctions[1].position,
+    startJunctionId: "a",
+    endJunctionId: "b",
+  }], DEMO_FLOORS[0]);
+  const pathwayIndex = createPathwayPreviewIndex(pathwayModel);
+  const cableModel = createDemoLinkModel([{
+    id: "link-1",
+    status: "up",
+    routePoints: [[0, 0, 2], [2, 0, 2], [4, 0, 2]],
+    junctionIds: ["b"],
+  }]);
+  const cableIndex = createCablePreviewIndex(cableModel);
+
+  updatePathwayJunctionPreview(pathwayIndex, "b", [2, 1, 2]);
+  updateCableJunctionPreview(cableIndex, "b", [2, 1, 2]);
+
+  const line = pathwayModel.children.find((child) => child.isLine);
+  expect(line.geometry.getAttribute("position").getY(1)).toBe(1);
+  expect(pathwayModel.children.find((child) => child.userData.junctionId === "b").position.y)
+    .toBe(1);
+  const cable = cableModel.children[0];
+  expect(cable.geometry.getAttribute("position").getY(1)).toBe(1);
+});
+
+test("resizes engineering-detail pathway frames when a junction is dragged", () => {
+  const junctions = [
+    { id: "a", position: [0, 0, 2], editable: true },
+    { id: "b", position: [2, 0, 2], editable: true },
+  ];
+  const model = createSpatialPathwayModel(junctions, [{
+    id: "tray-1",
+    floorId: "floor-1",
+    conduitType: "metal-tray",
+    start: junctions[0].position,
+    end: junctions[1].position,
+    startJunctionId: "a",
+    endJunctionId: "b",
+  }], DEMO_FLOORS[0], { engineeringDetail: true });
+  const index = createPathwayPreviewIndex(model);
+  let frame;
+  model.traverse((object) => {
+    if (object.userData.isPathwayFrame) frame = object;
+  });
+
+  updatePathwayJunctionPreview(index, "b", [2, 2, 2]);
+
+  expect(frame.scale.y).toBeCloseTo(Math.sqrt(2));
+  expect(frame.position.toArray()).toEqual([1, 1, 2]);
 });
 
 test("renders tray bends/intersections and ladder rack with engineering-style fittings", () => {

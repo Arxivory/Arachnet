@@ -1264,6 +1264,40 @@ html,
   text-align: left;
 }
 
+.hierarchy-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  margin: 8px 0;
+  padding: 3px;
+  border-radius: 6px;
+  background: #f1f5f9;
+}
+
+.hierarchy-tabs button {
+  min-height: 28px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: #475569;
+  cursor: pointer;
+  font: inherit;
+}
+
+.hierarchy-tabs button[aria-selected="true"] {
+  background: #fff;
+  color: #1e293b;
+  box-shadow: 0 1px 3px #0f172a1a;
+  font-weight: 600;
+}
+
+.hierarchy-device-item .tree-item-row small {
+  margin-left: auto;
+  color: #64748b;
+  font-size: 9px;
+  white-space: nowrap;
+}
+
 .hierarchy-empty,
 .properties-empty,
 .property-detail {
@@ -1748,6 +1782,45 @@ html,
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+.pathway-properties > label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.pathway-properties select {
+  min-height: 30px;
+  padding: 4px 6px;
+  border: 1px solid #d1d5db;
+  border-radius: 4px;
+  background: #fff;
+  font: inherit;
+}
+
+.pathway-position-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.pathway-position-grid label {
+  min-width: 0;
+}
+
+.delete-pathway-button {
+  min-height: 30px;
+  padding: 5px 8px;
+  border: 1px solid #fecaca;
+  border-radius: 4px;
+  background: #fff7f7;
+  color: #b91c1c;
+  cursor: pointer;
+  font: inherit;
+}
+
+.delete-pathway-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
 }
 
 .transform-header {

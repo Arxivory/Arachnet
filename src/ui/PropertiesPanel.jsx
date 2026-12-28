@@ -2,9 +2,13 @@ import { useEffect, useRef, useState } from "react";
 import { Settings2 } from "lucide-react";
 import DeviceConfigurationModal from "./DeviceConfigurationModal";
 import DeviceTransformPanel from "./Workspace/DeviceTransformPanel";
+import PathwayProperties from "./PathwayProperties";
 
 export default function PropertiesPanel({
   device = null,
+  junction = null,
+  pathway = null,
+  connectedPathways = [],
   floors = [],
   links = [],
   onRename,
@@ -18,6 +22,10 @@ export default function PropertiesPanel({
   onApplySwitch,
   onApplyRoutes,
   onPing,
+  onPathwayPositionChange,
+  onUpdatePathway,
+  onDeletePathwayJunction,
+  onDeletePathway,
   onConfigurationApplied,
   pingResults = [],
 }) {
@@ -44,6 +52,25 @@ export default function PropertiesPanel({
     noticeTimer.current = window.setTimeout(() => setConfigurationNotice(""), 3500);
     onConfigurationApplied?.(message);
     setConfigurationOpen(false);
+  }
+
+  if (junction || pathway) {
+    return (
+      <section className="properties-panel" aria-label="Properties">
+        <h3>Properties</h3>
+        <hr className="header-separator" />
+        <PathwayProperties
+          junction={junction}
+          pathway={pathway}
+          connectedPathways={connectedPathways}
+          floors={floors}
+          onPositionChange={onPathwayPositionChange}
+          onUpdatePathway={onUpdatePathway}
+          onDeleteJunction={onDeletePathwayJunction}
+          onDeletePathway={onDeletePathway}
+        />
+      </section>
+    );
   }
 
   if (!device) {

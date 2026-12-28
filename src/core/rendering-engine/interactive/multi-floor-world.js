@@ -46,9 +46,15 @@ export class MultiFloorWorld {
     configureSceneShadows(root, this.renderProfile.shadows);
   }
 
-  setRenderingProfile(profileName) {
-    this.renderProfile = configureRenderer(this.renderer, profileName);
-    configureSceneShadows(this.scene, this.renderProfile.shadows);
+  setRenderingProfile(profileName, { shadows } = {}) {
+    const profile = { ...configureRenderer(this.renderer, profileName) };
+    if (shadows !== undefined) {
+      profile.shadows = Boolean(shadows);
+      this.renderer.shadowMap.enabled = profile.shadows;
+    }
+    this.renderProfile = profile;
+    configureSceneShadows(this.scene, profile.shadows);
+    return profile;
   }
 
   addGlobalContent(object) {

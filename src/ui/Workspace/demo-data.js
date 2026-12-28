@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { createEngineeringPathwayModel } from "./pathway-visualization";
+import { getInteractiveFloorTileTexture } from "./interactive-scene-style";
 
 export const DEMO_FLOORS = [
   { id: "floor-1", label: "Floor 1", zMin: 0, zMax: 3.2 },
@@ -312,7 +313,8 @@ export function createDemoFloorModel(
   links = [],
   floors = DEMO_FLOORS,
   selectedDeviceId = null,
-  deviceModels = {}
+  deviceModels = {},
+  { interactiveStyle = false } = {}
 ) {
   const floor = floors.find((item) => item.id === floorId);
   if (!floor) throw new Error(`Unknown floor: ${floorId}`);
@@ -321,14 +323,31 @@ export function createDemoFloorModel(
   group.position.z = floor.zMin;
 
   if (DEMO_FLOORS.some((item) => item.id === floorId)) {
-    addBox(group, 10, 6, 0, 20, 12, 0.15, 0xdbe4ec);
-    const wallColor = 0xcbd5e1;
-    addBox(group, 10, 0, 0, 20, 0.18, 3.2, wallColor);
-    addBox(group, 10, 12, 0, 20, 0.18, 3.2, wallColor);
-    addBox(group, 0, 6, 0, 0.18, 12, 3.2, wallColor);
-    addBox(group, 20, 6, 0, 0.18, 12, 3.2, wallColor);
-    addBox(group, 6, 4.1, 0, 0.12, 3.8, 3.2, wallColor);
-    addBox(group, 14, 7.8, 0, 0.12, 4.2, 3.2, wallColor);
+    addBox(
+      group,
+      10,
+      6,
+      0,
+      20,
+      12,
+      0.15,
+      interactiveStyle ? 0xffffff : 0xdbe4ec,
+      interactiveStyle
+        ? {
+          map: getInteractiveFloorTileTexture(),
+          roughness: 0.38,
+          metalness: 0.04,
+        }
+        : {}
+    );
+    const wallColor = interactiveStyle ? 0xf7f7f4 : 0xcbd5e1;
+    const wallMaterial = interactiveStyle ? { roughness: 0.88 } : {};
+    addBox(group, 10, 0, 0, 20, 0.18, 3.2, wallColor, wallMaterial);
+    addBox(group, 10, 12, 0, 20, 0.18, 3.2, wallColor, wallMaterial);
+    addBox(group, 0, 6, 0, 0.18, 12, 3.2, wallColor, wallMaterial);
+    addBox(group, 20, 6, 0, 0.18, 12, 3.2, wallColor, wallMaterial);
+    addBox(group, 6, 4.1, 0, 0.12, 3.8, 3.2, wallColor, wallMaterial);
+    addBox(group, 14, 7.8, 0, 0.12, 4.2, 3.2, wallColor, wallMaterial);
   }
 
   for (const device of devices.filter((item) => item.floorId === floorId)) {
@@ -359,8 +378,12 @@ export function createDemoFloorModel(
         wireless ? 0.12 : 0.45,
         DEVICE_COLORS[device.kind],
         device.id === selectedDeviceId
-          ? { emissive: 0x1d4ed8, emissiveIntensity: 0.25 }
-          : {}
+          ? {
+            emissive: 0x1d4ed8,
+            emissiveIntensity: 0.25,
+            ...(interactiveStyle ? { roughness: 0.48, metalness: 0.22 } : {}),
+          }
+          : interactiveStyle ? { roughness: 0.48, metalness: 0.22 } : {}
       );
     }
     group.add(deviceGroup);

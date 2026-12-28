@@ -42,6 +42,23 @@ test("renders spatial device transforms on their CAD objects and makes them pick
   expect(deviceObject.scale.toArray()).toEqual([1, 1.2, 0.8]);
 });
 
+test("applies the tiled floor and bright wall finish only when interactive styling is requested", () => {
+  const standard = createDemoFloorModel("floor-1", []);
+  const interactive = createDemoFloorModel(
+    "floor-1",
+    [],
+    [],
+    undefined,
+    null,
+    {},
+    { interactiveStyle: true }
+  );
+
+  expect(standard.children[0].material.map).toBeNull();
+  expect(interactive.children[0].material.map.isDataTexture).toBe(true);
+  expect(interactive.children[1].material.color.getHex()).toBe(0xf7f7f4);
+});
+
 test("renders profile GLB models under the device transform with owned geometry clones", () => {
   const sourceModel = new THREE.Group();
   const sourceMesh = new THREE.Mesh(

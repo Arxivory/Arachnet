@@ -5,9 +5,13 @@ import { FpsController, MultiFloorWorld } from "../../core/rendering-engine";
 import {
   IFC_APPEARANCE_MODES,
   MaterialManager,
-  configureSceneShadows,
 } from "../../core/rendering-engine/visualization-settings";
 import VisualizationControls from "./VisualizationControls";
+import {
+  applyInteractiveIfcMaterialStyle,
+  createInteractiveEnvironmentTexture,
+  createInteractiveLightRig,
+} from "./interactive-scene-style";
 import {
   createCablePreviewIndex,
   createPathwayPreviewIndex,
@@ -66,9 +70,10 @@ export default function InteractiveModeView({
   const resizeRef = useRef(null);
   const controllerRef = useRef(null);
   const transformControlsRef = useRef(null);
+  const environmentTextureRef = useRef(null);
+  const lightRigRef = useRef(null);
   const materialManagerRef = useRef(new MaterialManager());
   const importedModelClonesRef = useRef([]);
-  const keyLightRef = useRef(null);
   const modelsRef = useRef([]);
   const deviceModelsRef = useRef([]);
   const pathwayModelsRef = useRef([]);
@@ -132,17 +137,17 @@ export default function InteractiveModeView({
       const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
       renderer.setClearColor(0xe2e8f0);
       const scene = new THREE.Scene();
-      scene.add(new THREE.AmbientLight(0xffffff, 0.25));
-      scene.add(new THREE.HemisphereLight(0xffffff, 0x64748b, 1.4));
-      const keyLight = new THREE.DirectionalLight(0xffffff, 2.2);
+      scene.environment = createInteractiveEnvironmentTexture();
+      scene.environmentIntensity = 0.7;
+      environmentTextureRef.current = scene.environment;
+      scene.add(new THREE.AmbientLight(0xffffff, 0.7));
+      scene.add(new THREE.HemisphereLight(0xfff8ef, 0x8e8a84, 1.8));
+      const keyLight = new THREE.DirectionalLight(0xfff4e8, 2.2);
       keyLight.position.set(12, -8, 24);
-      keyLight.shadow.mapSize.set(1024, 1024);
-      keyLight.shadow.bias = -0.0001;
+      keyLight.castShadow = false;
       scene.add(keyLight);
-      keyLightRef.current = keyLight;
 
       const world = new MultiFloorWorld(renderer, { scene });
-      keyLight.castShadow = world.renderProfile.shadows;
       world.setFloors(floorsRef.current);
       world.camera.position.set(24, -25, 16);
       world.camera.lookAt(10, 6, 4);
@@ -253,11 +258,18 @@ export default function InteractiveModeView({
       importedModelClonesRef.current = [];
       disposeObject(linkModelRef.current);
       linkModelRef.current = null;
+      if (lightRigRef.current) {
+        worldRef.current?.scene.remove(lightRigRef.current);
+        disposeObject(lightRigRef.current);
+        lightRigRef.current = null;
+      }
+      if (worldRef.current?.scene) worldRef.current.scene.environment = null;
+      environmentTextureRef.current?.dispose();
+      environmentTextureRef.current = null;
       rendererRef.current?.dispose();
       rendererRef.current = null;
       worldRef.current = null;
       controllerRef.current = null;
-      keyLightRef.current = null;
       resizeRef.current = null;
       resizeObserver?.disconnect();
       if (resize) window.removeEventListener("resize", resize);
@@ -267,9 +279,7 @@ export default function InteractiveModeView({
   useEffect(() => {
     const world = worldRef.current;
     if (!world) return;
-    world.setRenderingProfile(renderProfile);
-    if (keyLightRef.current) keyLightRef.current.castShadow = world.renderProfile.shadows;
-    configureSceneShadows(world.scene, world.renderProfile.shadows);
+    world.setRenderingProfile(renderProfile, { shadows: false });
     resizeRef.current?.();
     world.render();
   }, [renderProfile]);
@@ -289,6 +299,7 @@ export default function InteractiveModeView({
         for (const importedModel of currentImportedModels.filter((item) => item.floorId === floor.id)) {
           const object3D = importedModel.object3D.clone(true);
           materialManagerRef.current.apply(object3D, ifcAppearance);
+          applyInteractiveIfcMaterialStyle(object3D);
           nextImportedModels.push(object3D);
           content.add(object3D);
         }
@@ -298,7 +309,8 @@ export default function InteractiveModeView({
           [],
           currentFloors,
           selectedDeviceId,
-          deviceAssetsRef.current
+          deviceAssetsRef.current,
+          { interactiveStyle: true }
         );
         const pathwayModel = createSpatialPathwayModel(
           junctionsRef.current,
@@ -318,6 +330,17 @@ export default function InteractiveModeView({
         const floorId = currentFloors[index].id;
         world.setFloorContent(floorId, [content]);
       });
+      if (lightRigRef.current) {
+        world.scene.remove(lightRigRef.current);
+        disposeObject(lightRigRef.current);
+      }
+      lightRigRef.current = createInteractiveLightRig(
+        nextContents.map(({ content }, index) => ({
+          floor: currentFloors[index],
+          content,
+        }))
+      );
+      world.scene.add(lightRigRef.current);
       modelsRef.current.forEach(disposeObject);
       modelsRef.current = nextContents.flatMap(({ owned }) => owned);
       deviceModelsRef.current = nextContents.map(({ owned }) => owned[0]);

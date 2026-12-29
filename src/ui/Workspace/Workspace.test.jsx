@@ -32,6 +32,9 @@ jest.mock("./CadModeView", () => (props) => (
     >
       Select pathway junction
     </button>
+    <button type="button" onClick={props.onClosePathwayEditor}>
+      Close pathway editor
+    </button>
   </div>
 ));
 jest.mock("./InteractiveModeView", () => (props) => (
@@ -127,6 +130,23 @@ describe("rendering workspace UI", () => {
     act(() => controller.setMode("cad"));
     fireEvent.click(screen.getByRole("button", { name: "Select pathway junction" }));
     expect(onSelectPathwayElement).toHaveBeenCalledWith("junction", "junction-1");
+  });
+
+  test("forwards the pathway editor close callback into the CAD view", () => {
+    const controller = new ViewController({ floorId: "floor-1" });
+    const onClosePathwayEditor = jest.fn();
+    render(
+      <Workspace
+        viewController={controller}
+        pathwayEditorActive
+        onClosePathwayEditor={onClosePathwayEditor}
+      />
+    );
+
+    act(() => controller.setMode("cad"));
+    fireEvent.click(screen.getByRole("button", { name: "Close pathway editor" }));
+
+    expect(onClosePathwayEditor).toHaveBeenCalledTimes(1);
   });
 
   test("floor selection is available for floor modes and remembered after Interactive", () => {

@@ -14,6 +14,16 @@ import {
   updateCableJunctionPreview,
   updatePathwayJunctionPreview,
 } from "./pathway-visualization";
+import {
+  clampGridDivisions,
+  createPathwayGrid,
+  GRID_DIVISIONS_MAX,
+  GRID_DIVISIONS_MIN,
+  getPathwayDrawingBounds,
+  isInsidePathwayBounds,
+  rotateDraftPoints,
+  snapPositionToGrid,
+} from "./pathway-drawing";
 
 function disposeObject(object) {
   object?.traverse((child) => {
@@ -85,6 +95,10 @@ export default function CadModeView({
   const pathwayPreviewIndexRef = useRef(null);
   const cablePreviewIndexRef = useRef(null);
   const previewRef = useRef(null);
+  const gridRef = useRef(null);
+  const cursorRef = useRef(null);
+  const snapMarkerRef = useRef(null);
+  const cursorLineRef = useRef(null);
   const devicesRef = useRef(devices);
   const junctionsRef = useRef(junctions);
   const linksRef = useRef(links);
@@ -93,6 +107,7 @@ export default function CadModeView({
   const onTransformChangeRef = useRef(onTransformChange);
   const onTransformPathwayJunctionRef = useRef(onTransformPathwayJunction);
   const pathwayEditorActiveRef = useRef(pathwayEditorActive);
+  const drawingModeRef = useRef("draw");
   devicesRef.current = devices;
   junctionsRef.current = junctions;
   linksRef.current = links;
@@ -101,6 +116,15 @@ export default function CadModeView({
   onTransformChangeRef.current = onTransformChange;
   onTransformPathwayJunctionRef.current = onTransformPathwayJunction;
   pathwayEditorActiveRef.current = pathwayEditorActive;
+  const [drawingMode, setDrawingMode] = useState("draw");
+  const [gridVisible, setGridVisible] = useState(true);
+  const [snapToGrid, setSnapToGrid] = useState(true);
+  const [snapToJunctions, setSnapToJunctions] = useState(true);
+  const [gridDivisions, setGridDivisions] = useState(20);
+  const [coordinateX, setCoordinateX] = useState(0);
+  const [coordinateY, setCoordinateY] = useState(0);
+  const [rotationDegrees, setRotationDegrees] = useState(0);
+  drawingModeRef.current = drawingMode;
   const [renderError, setRenderError] = useState("");
   const [transformWarning, setTransformWarning] = useState("");
   const [pathwayType, setPathwayType] = useState("metal-tray");
@@ -110,6 +134,11 @@ export default function CadModeView({
   );
   const [draftPoints, setDraftPoints] = useState([]);
   const [editorError, setEditorError] = useState("");
+  const drawingBounds = useMemo(
+    () => getPathwayDrawingBounds(floor, importedModels, devices, pathways),
+    [devices, floor, importedModels, pathways]
+  );
+  const drawingBoundsKey = useMemo(() => JSON.stringify(drawingBounds), [drawingBounds]);
   const deviceGeometryKey = useMemo(() => JSON.stringify(devices.map((device) => ({
     id: device.id,
     kind: device.kind,
@@ -130,12 +159,62 @@ export default function CadModeView({
   useEffect(() => {
     if (draftPoints.length === 0) {
       setDrawElevation(Math.max(floor.zMin, floor.zMax - 0.3));
+      setDrawingMode("draw");
+      setRotationDegrees(0);
     }
   }, [floor.id, floor.zMin, floor.zMax, draftPoints.length]);
 
   useEffect(() => {
+    if (pathwayEditorActive && draftPoints.length === 0) setDrawingMode("draw");
+  }, [draftPoints.length, pathwayEditorActive]);
+
+  useEffect(() => {
+    if (draftPoints.length > 0) return;
+    setCoordinateX(Number(((drawingBounds.minX + drawingBounds.maxX) / 2).toFixed(3)));
+    setCoordinateY(Number(((drawingBounds.minY + drawingBounds.maxY) / 2).toFixed(3)));
+  }, [
+    drawingBounds.maxX,
+    drawingBounds.maxY,
+    drawingBounds.minX,
+    drawingBounds.minY,
+    draftPoints.length,
+  ]);
+
+  useEffect(() => {
     try {
       rendererRef.current = new Cad3DRenderer(canvasRef.current);
+      const cursor = new THREE.Mesh(
+        new THREE.SphereGeometry(0.085, 10, 8),
+        new THREE.MeshBasicMaterial({ color: 0x2563eb, depthTest: false })
+      );
+      cursor.name = "pathway drawing cursor";
+      cursor.renderOrder = 5;
+      cursor.visible = false;
+      rendererRef.current.scene.add(cursor);
+      cursorRef.current = cursor;
+      const snapMarker = new THREE.Mesh(
+        new THREE.SphereGeometry(0.16, 12, 8),
+        new THREE.MeshBasicMaterial({ color: 0x22c55e, wireframe: true, depthTest: false })
+      );
+      snapMarker.name = "pathway junction snap highlight";
+      snapMarker.renderOrder = 6;
+      snapMarker.visible = false;
+      rendererRef.current.scene.add(snapMarker);
+      snapMarkerRef.current = snapMarker;
+      const cursorLine = new THREE.Line(
+        new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]),
+        new THREE.LineBasicMaterial({
+          color: 0x2563eb,
+          transparent: true,
+          opacity: 0.72,
+          depthTest: false,
+        })
+      );
+      cursorLine.name = "pathway drawing preview segment";
+      cursorLine.renderOrder = 5;
+      cursorLine.visible = false;
+      rendererRef.current.scene.add(cursorLine);
+      cursorLineRef.current = cursorLine;
       const controls = new TransformControls(rendererRef.current.camera, canvasRef.current);
       rendererRef.current.scene.add(controls.getHelper());
       controls.addEventListener("change", () => {
@@ -160,7 +239,9 @@ export default function CadModeView({
       });
       controls.addEventListener("dragging-changed", (event) => {
         if (rendererRef.current) rendererRef.current.controls.enabled =
-          !event.value && !pathwayEditorActiveRef.current;
+          !event.value && (
+            !pathwayEditorActiveRef.current || drawingModeRef.current === "view"
+          );
         if (event.value || !controls.object) return;
         const object = controls.object;
         if (object.userData.junctionId) {
@@ -207,6 +288,16 @@ export default function CadModeView({
       disposeObject(pathwayModelRef.current);
       disposeIfcOverrides(importedModelRef.current);
       disposeObject(previewRef.current);
+      disposeObject(gridRef.current);
+      [cursorRef.current, snapMarkerRef.current, cursorLineRef.current].forEach((object) => {
+        if (!object) return;
+        rendererRef.current?.scene.remove(object);
+        disposeObject(object);
+      });
+      gridRef.current = null;
+      cursorRef.current = null;
+      snapMarkerRef.current = null;
+      cursorLineRef.current = null;
       transformControlsRef.current?.detach();
       transformControlsRef.current?.dispose();
       if (transformControlsRef.current?.getHelper()) {
@@ -323,7 +414,7 @@ export default function CadModeView({
   useEffect(() => {
     const renderer = rendererRef.current;
     if (!renderer) return undefined;
-    renderer.controls.enabled = !pathwayEditorActive &&
+    renderer.controls.enabled = (!pathwayEditorActive || drawingMode === "view") &&
       !transformControlsRef.current?.dragging;
     if (transformControlsRef.current) {
       transformControlsRef.current.enabled = !pathwayEditorActive;
@@ -331,7 +422,47 @@ export default function CadModeView({
     return () => {
       renderer.controls.enabled = true;
     };
-  }, [pathwayEditorActive]);
+  }, [drawingMode, pathwayEditorActive]);
+
+  useEffect(() => {
+    const renderer = rendererRef.current;
+    if (!renderer) return undefined;
+    if (!pathwayEditorActive || drawingMode !== "draw") {
+      if (cursorRef.current) cursorRef.current.visible = false;
+      if (snapMarkerRef.current) snapMarkerRef.current.visible = false;
+      if (cursorLineRef.current) cursorLineRef.current.visible = false;
+    }
+    if (gridRef.current) {
+      renderer.scene.remove(gridRef.current);
+      disposeObject(gridRef.current);
+      gridRef.current = null;
+    }
+    if (pathwayEditorActive && drawingMode === "draw" && gridVisible) {
+      gridRef.current = createPathwayGrid(
+        drawingBounds,
+        gridDivisions,
+        drawElevation - 0.015
+      );
+      renderer.scene.add(gridRef.current);
+    }
+    renderer.render();
+    return () => {
+      if (gridRef.current) {
+        renderer.scene.remove(gridRef.current);
+        disposeObject(gridRef.current);
+        gridRef.current = null;
+        renderer.render();
+      }
+    };
+  }, [
+    drawingBounds,
+    drawingBoundsKey,
+    drawingMode,
+    drawElevation,
+    gridDivisions,
+    gridVisible,
+    pathwayEditorActive,
+  ]);
 
   useEffect(() => {
     const renderer = rendererRef.current;
@@ -370,11 +501,10 @@ export default function CadModeView({
     };
   }, [draftPoints]);
 
-  function addDraftPoint(event) {
-    if (!pathwayEditorActive) return;
+  function getDraftPosition(event) {
     const canvas = canvasRef.current;
     const renderer = rendererRef.current;
-    if (!canvas || !renderer) return;
+    if (!canvas || !renderer) return null;
     const bounds = canvas.getBoundingClientRect();
     const pointer = new THREE.Vector2(
       ((event.clientX - bounds.left) / bounds.width) * 2 - 1,
@@ -384,17 +514,133 @@ export default function CadModeView({
     raycaster.setFromCamera(pointer, renderer.camera);
     const workplane = new THREE.Plane(new THREE.Vector3(0, 0, 1), -drawElevation);
     const position = raycaster.ray.intersectPlane(workplane, new THREE.Vector3());
+    if (!position || !isInsidePathwayBounds(position.toArray(), drawingBounds)) return null;
+
+    if (snapToJunctions) {
+      let nearest = null;
+      let nearestDistance = Infinity;
+      for (const junction of junctionsRef.current) {
+        if (junction.floorId !== floor.id) continue;
+        if (pathwayType !== "riser" && Math.abs(junction.position[2] - drawElevation) > 0.1) continue;
+        const projected = new THREE.Vector3(...junction.position).project(renderer.camera);
+        const screenX = bounds.left + ((projected.x + 1) * bounds.width) / 2;
+        const screenY = bounds.top + ((1 - projected.y) * bounds.height) / 2;
+        const distance = Math.hypot(event.clientX - screenX, event.clientY - screenY);
+        if (distance <= 16 && distance < nearestDistance) {
+          nearest = junction;
+          nearestDistance = distance;
+        }
+      }
+      if (nearest) return new THREE.Vector3(...nearest.position);
+    }
+
+    const placement = snapToGrid
+      ? snapPositionToGrid(position.toArray(), drawingBounds, gridDivisions)
+      : position.toArray();
+    return isInsidePathwayBounds(placement, drawingBounds)
+      ? new THREE.Vector3(...placement)
+      : null;
+  }
+
+  function updateDrawingCursor(event) {
+    if (!pathwayEditorActive || drawingMode !== "draw") return;
+    const position = getDraftPosition(event);
     if (!position) {
-      setEditorError("Could not place a junction on that view plane.");
+      if (cursorRef.current) cursorRef.current.visible = false;
+      if (snapMarkerRef.current) snapMarkerRef.current.visible = false;
+      if (cursorLineRef.current) cursorLineRef.current.visible = false;
+      rendererRef.current?.render();
       return;
     }
 
-    setDraftPoints((current) => [...current, position.toArray()]);
+    if (cursorRef.current) {
+      cursorRef.current.position.copy(position);
+      cursorRef.current.visible = true;
+    }
+    const snappedJunction = snapToJunctions
+      ? junctionsRef.current.find((junction) =>
+        junction.floorId === floor.id &&
+        Math.hypot(
+          junction.position[0] - position.x,
+          junction.position[1] - position.y,
+          junction.position[2] - position.z
+        ) < 1e-6
+      )
+      : null;
+    if (snapMarkerRef.current) {
+      snapMarkerRef.current.visible = Boolean(snappedJunction);
+      if (snappedJunction) snapMarkerRef.current.position.fromArray(snappedJunction.position);
+    }
+    if (cursorLineRef.current) {
+      const lastPoint = draftPoints[draftPoints.length - 1];
+      cursorLineRef.current.visible = Boolean(lastPoint);
+      if (lastPoint) {
+        const attribute = cursorLineRef.current.geometry.getAttribute("position");
+        attribute.setXYZ(0, ...lastPoint);
+        attribute.setXYZ(1, position.x, position.y, position.z);
+        attribute.needsUpdate = true;
+        cursorLineRef.current.geometry.computeBoundingSphere();
+      }
+    }
+    rendererRef.current?.render();
+  }
+
+  function addDraftPosition(position) {
+    if (!position || !isInsidePathwayBounds(position, drawingBounds)) {
+      setEditorError("Choose a junction within the building grid bounds.");
+      return;
+    }
+    setCoordinateX(Number(position[0].toFixed(3)));
+    setCoordinateY(Number(position[1].toFixed(3)));
+    setDraftPoints((current) => [...current, [...position]]);
+    setEditorError("");
+  }
+
+  function addDraftPoint(event) {
+    if (!pathwayEditorActive || drawingMode !== "draw") return;
+    const position = getDraftPosition(event);
+    if (!position) {
+      setEditorError("Place the junction inside the visible grid bounds.");
+      return;
+    }
+    addDraftPosition(position.toArray());
+  }
+
+  function addCoordinatePoint() {
+    if (String(coordinateX).trim() === "" || String(coordinateY).trim() === "") {
+      setEditorError("Enter both X and Y coordinates.");
+      return;
+    }
+    const position = [Number(coordinateX), Number(coordinateY), drawElevation];
+    if (!position.every(Number.isFinite) || !isInsidePathwayBounds(position, drawingBounds)) {
+      setEditorError("Coordinates must be within the building grid bounds.");
+      return;
+    }
+    const snappedPosition = snapToGrid
+      ? snapPositionToGrid(position, drawingBounds, gridDivisions)
+      : position;
+    addDraftPosition(snappedPosition);
+  }
+
+  function applyDraftRotation() {
+    const angle = Number(rotationDegrees);
+    if (!Number.isFinite(angle) || angle < -360 || angle > 360) {
+      setEditorError("Draft rotation must be between -360° and 360°.");
+      return;
+    }
+    const rotated = rotateDraftPoints(draftPoints, angle);
+    if (rotated.some((point) => !isInsidePathwayBounds(point, drawingBounds))) {
+      setEditorError("Rotation would move a junction outside the building grid bounds.");
+      return;
+    }
+    setDraftPoints(rotated);
+    setRotationDegrees(0);
     setEditorError("");
   }
 
   function selectWorkspaceElement(event) {
-    if (pathwayEditorActive || !canvasRef.current || !rendererRef.current) return;
+    if ((pathwayEditorActive && drawingMode !== "view") ||
+      !canvasRef.current || !rendererRef.current) return;
     const bounds = canvasRef.current.getBoundingClientRect();
     const pointer = new THREE.Vector2(
       ((event.clientX - bounds.left) / bounds.width) * 2 - 1,
@@ -454,10 +700,21 @@ export default function CadModeView({
     <div className={`render-surface cad-surface${pathwayEditorActive ? " pathway-editing" : ""}`}>
       <canvas
         ref={canvasRef}
-        className="render-canvas cad-orbit-canvas"
+        className={`render-canvas cad-orbit-canvas pathway-canvas-${drawingMode}`}
         aria-label={`${floor.label} 3D CAD view`}
-        title="Drag to orbit · Scroll to zoom · Right-drag to pan"
-        onClick={pathwayEditorActive ? addDraftPoint : selectWorkspaceElement}
+        title={pathwayEditorActive && drawingMode === "draw"
+          ? "Click to place pathway junctions"
+          : "Drag to orbit · Scroll to zoom · Right-drag to pan"}
+        onClick={pathwayEditorActive && drawingMode === "draw"
+          ? addDraftPoint
+          : selectWorkspaceElement}
+        onPointerMove={updateDrawingCursor}
+        onPointerLeave={() => {
+          if (cursorRef.current) cursorRef.current.visible = false;
+          if (snapMarkerRef.current) snapMarkerRef.current.visible = false;
+          if (cursorLineRef.current) cursorLineRef.current.visible = false;
+          rendererRef.current?.render();
+        }}
       />
       <VisualizationControls
         ifcAppearance={ifcAppearance}
@@ -468,6 +725,59 @@ export default function CadModeView({
       {pathwayEditorActive && (
         <section className="pathway-editor" aria-label="Manual pathway editor">
           <strong>Draw 3D cable pathway</strong>
+          <div className="pathway-editor-modes" role="group" aria-label="Pathway editor interaction mode">
+            <button
+              type="button"
+              aria-pressed={drawingMode === "draw"}
+              onClick={() => setDrawingMode("draw")}
+            >
+              Drawing mode
+            </button>
+            <button
+              type="button"
+              aria-pressed={drawingMode === "view"}
+              onClick={() => setDrawingMode("view")}
+            >
+              Viewing mode
+            </button>
+          </div>
+          <div className="pathway-editor-toggles">
+            <label>
+              <input
+                type="checkbox"
+                checked={gridVisible}
+                onChange={(event) => setGridVisible(event.target.checked)}
+              />
+              Show grid
+            </label>
+            <label>
+              <input
+                type="checkbox"
+                checked={snapToGrid}
+                onChange={(event) => setSnapToGrid(event.target.checked)}
+              />
+              Snap to grid
+            </label>
+            <label>
+              <input
+                type="checkbox"
+                checked={snapToJunctions}
+                onChange={(event) => setSnapToJunctions(event.target.checked)}
+              />
+              Snap to saved junctions
+            </label>
+          </div>
+          <label>
+            Grid divisions ({GRID_DIVISIONS_MIN}–{GRID_DIVISIONS_MAX})
+            <input
+              type="number"
+              min={GRID_DIVISIONS_MIN}
+              max={GRID_DIVISIONS_MAX}
+              step="1"
+              value={gridDivisions}
+              onChange={(event) => setGridDivisions(clampGridDivisions(event.target.value))}
+            />
+          </label>
           <label>
             Pathway type
             <select value={pathwayType} onChange={(event) => setPathwayType(event.target.value)}>
@@ -493,14 +803,71 @@ export default function CadModeView({
             Junction elevation (m)
             <input
               type="number"
+              min={floor.zMin}
+              max={floor.zMax}
               step="0.05"
               value={drawElevation}
-              onChange={(event) => setDrawElevation(Number(event.target.value))}
+              onChange={(event) => {
+                const elevation = Number(event.target.value);
+                if (Number.isFinite(elevation) &&
+                  elevation >= floor.zMin && elevation <= floor.zMax) {
+                  setDrawElevation(elevation);
+                }
+              }}
             />
           </label>
+          <fieldset className="pathway-coordinate-fields">
+            <legend>Precise placement (m)</legend>
+            <label>
+              X
+              <input
+                type="number"
+                min={drawingBounds.minX}
+                max={drawingBounds.maxX}
+                step="0.1"
+                value={coordinateX}
+                onChange={(event) => setCoordinateX(event.target.value)}
+              />
+            </label>
+            <label>
+              Y
+              <input
+                type="number"
+                min={drawingBounds.minY}
+                max={drawingBounds.maxY}
+                step="0.1"
+                value={coordinateY}
+                onChange={(event) => setCoordinateY(event.target.value)}
+              />
+            </label>
+            <button type="button" onClick={addCoordinatePoint}>Add at coordinates</button>
+          </fieldset>
+          <div className="pathway-rotation-control">
+            <label>
+              Rotate draft (°)
+              <input
+                type="number"
+                min="-360"
+                max="360"
+                step="1"
+                value={rotationDegrees}
+                onChange={(event) => setRotationDegrees(event.target.value)}
+              />
+            </label>
+            <button
+              type="button"
+              onClick={applyDraftRotation}
+              disabled={draftPoints.length < 2}
+            >
+              Apply rotation
+            </button>
+          </div>
           <p>
-            Click to add junctions and change elevation for risers. Save pathway adds it to the graph;
-            Done saves any current draft and closes the editor.
+            Grid covers X {drawingBounds.minX.toFixed(2)}–{drawingBounds.maxX.toFixed(2)} m
+            {" · "}Y {drawingBounds.minY.toFixed(2)}–{drawingBounds.maxY.toFixed(2)} m.
+            {drawingMode === "draw"
+              ? " Click to place; green highlight snaps to a saved junction."
+              : " Orbit, pan, and zoom to inspect the space."}
           </p>
           <div className="pathway-editor-actions">
             <button type="button" onClick={() => setDraftPoints((points) => points.slice(0, -1))}>

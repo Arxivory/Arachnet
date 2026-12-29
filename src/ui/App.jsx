@@ -241,6 +241,7 @@ export default function App() {
             renderProfile={renderProfile}
             onRenderProfileChange={setRenderProfile}
             pathwayEditorActive={pathwayEditorActive}
+            onClosePathwayEditor={() => setPathwayEditorActive(false)}
             placements={applicationState.placements}
             selectedDeviceId={applicationState.selectedDeviceId}
             gizmoMode={gizmoMode}

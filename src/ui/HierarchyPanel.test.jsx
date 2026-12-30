@@ -33,3 +33,26 @@ test("switches to a floor-labeled pathway list and selects a junction", () => {
     "manual-pathway-1:junction-1"
   );
 });
+
+test("lists cables in a separate hierarchy tab and selects a cable", () => {
+  const onSelectLink = jest.fn();
+  render(
+    <HierarchyPanel
+      links={[{
+        id: "cable-1",
+        status: "up",
+        endpointA: { deviceName: "Switch A" },
+        endpointB: { deviceName: "Router B" },
+      }]}
+      selectedLinkId="cable-1"
+      onSelectLink={onSelectLink}
+    />
+  );
+
+  fireEvent.click(screen.getByRole("tab", { name: "Cables (1)" }));
+  const cable = screen.getByRole("button", { name: /Switch A.*Router B.*up/ });
+  expect(cable).toHaveAttribute("aria-pressed", "true");
+  fireEvent.click(cable);
+
+  expect(onSelectLink).toHaveBeenCalledWith("cable-1");
+});

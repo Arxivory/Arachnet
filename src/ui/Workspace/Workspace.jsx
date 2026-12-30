@@ -6,7 +6,6 @@ import LogicalModeView from "./LogicalModeView";
 import PhysicalModeView from "./PhysicalModeView";
 import CadModeView from "./CadModeView";
 import InteractiveModeView from "./InteractiveModeView";
-import ConnectionsPanel from "./ConnectionsPanel";
 import { DEMO_FLOORS } from "./demo-data";
 import { useViewState } from "./useViewState";
 
@@ -22,16 +21,16 @@ export default function Workspace({
   placements = EMPTY_PLACEMENTS,
   selectedDeviceId = null,
   selectedPathwayElement = null,
+  selectedLinkId = null,
   gizmoMode = "translate",
   onSelectDevice,
   onSelectPathwayElement,
+  onSelectLink,
   onTransformPathwayJunction,
   onMoveDevice,
   onTransformChange,
   onAddDevice,
   onConnectEthernet,
-  onDisconnectEthernet,
-  onSetLinkStatus,
   floors = DEMO_FLOORS,
   importedModels = [],
   deviceModels = {},
@@ -113,8 +112,10 @@ export default function Workspace({
                 placements={placements}
                 crossFloorConnections={crossFloorConnections}
                 selectedDeviceId={selectedDeviceId}
+                selectedLinkId={selectedLinkId}
                 interactionMode={interactionMode}
                 onSelectDevice={onSelectDevice}
+                onSelectLink={onSelectLink}
                 onMoveDevice={onMoveDevice}
                 onAddDevice={(profileId, placement) => onAddDevice(profileId, floor.id, placement)}
                 onConnectEthernet={onConnectEthernet}
@@ -130,8 +131,10 @@ export default function Workspace({
                 placements={placements}
                 crossFloorConnections={crossFloorConnections}
                 selectedDeviceId={selectedDeviceId}
+                selectedLinkId={selectedLinkId}
                 interactionMode={interactionMode}
                 onSelectDevice={onSelectDevice}
+                onSelectLink={onSelectLink}
                 onMoveDevice={onMoveDevice}
                 onAddDevice={(profileId, placement) => onAddDevice(profileId, floor.id, placement)}
                 onShowCrossFloorConnections={setCrossFloorDeviceId}
@@ -142,6 +145,7 @@ export default function Workspace({
                 floor={floor}
                 devices={floorDevices}
                 links={links}
+                selectedLinkId={selectedLinkId}
                 deviceModels={deviceModels}
                 floors={floors}
                 importedModels={importedModels}
@@ -158,6 +162,7 @@ export default function Workspace({
                 gizmoMode={gizmoMode}
                 onSelectDevice={onSelectDevice}
                 onSelectPathwayElement={onSelectPathwayElement}
+                onSelectLink={onSelectLink}
                 onTransformPathwayJunction={onTransformPathwayJunction}
                 onTransformChange={onTransformChange}
                 onAddManualPathway={onAddManualPathway}
@@ -170,6 +175,7 @@ export default function Workspace({
                 devices={devices}
                 deviceModels={deviceModels}
                 links={links}
+                selectedLinkId={selectedLinkId}
                 floors={floors}
                 importedModels={importedModels}
                 junctions={junctions}
@@ -184,19 +190,13 @@ export default function Workspace({
                 gizmoMode={gizmoMode}
                 onSelectDevice={onSelectDevice}
                 onSelectPathwayElement={onSelectPathwayElement}
+                onSelectLink={onSelectLink}
                 onTransformPathwayJunction={onTransformPathwayJunction}
                 onTransformChange={onTransformChange}
                 active={viewState.mode === VIEW_MODES.INTERACTIVE}
               />
             </div>
           </>
-        )}
-        {viewState.floorBased && floor && (
-          <ConnectionsPanel
-            links={floorLinks}
-            onDisconnect={onDisconnectEthernet}
-            onSetLinkStatus={onSetLinkStatus}
-          />
         )}
         {viewState.floorBased && floor && crossFloorDevice && selectedCrossFloorConnections.length > 0 && (
           <div className="cross-floor-dialog-backdrop">

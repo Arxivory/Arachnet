@@ -875,6 +875,23 @@ html,
   background-color: #f4f7fa;
 }
 
+.physical-links-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.physical-links-overlay .physical-link-hit {
+  stroke: transparent;
+  stroke-width: 16px;
+  pointer-events: stroke;
+  cursor: pointer;
+}
+
 .cad-surface,
 .interactive-surface {
   background-color: #dce5ed;
@@ -3876,21 +3893,6 @@ html,
   }
 }
 
-.connections-panel {
-  position: absolute;
-  top: 12px;
-  bottom: 12px;
-  right: 12px;
-  z-index: 8;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  width: min(320px, calc(100vw - 32px));
-  pointer-events: none;
-  color: #1e293b;
-  font-size: 11px;
-}
-
 .cross-floor-dialog-backdrop {
   position: absolute;
   inset: 0;
@@ -3980,176 +3982,6 @@ html,
   background: #eff6ff;
 }
 
-.connections-toggle {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  min-height: 32px;
-  margin-left: auto;
-  padding: 0 10px;
-  border: 1px solid rgba(148, 163, 184, 0.65);
-  border-radius: 7px;
-  background: rgba(248, 250, 252, 0.92);
-  box-shadow: 0 3px 12px rgba(15, 23, 42, 0.12);
-  color: #334155;
-  cursor: pointer;
-  -webkit-backdrop-filter: blur(12px);
-  backdrop-filter: blur(12px);
-  flex: 0 0 auto;
-  pointer-events: auto;
-}
-
-.connections-count {
-  display: inline-flex;
-  min-width: 18px;
-  height: 18px;
-  align-items: center;
-  justify-content: center;
-  border-radius: 9px;
-  background: #e2e8f0;
-  color: #475569;
-  font-size: 10px;
-}
-
-.connections-content {
-  max-height: calc(100% - 40px);
-  min-height: 0;
-  flex: 0 1 auto;
-  margin-top: 6px;
-  padding: 10px;
-  overflow: auto;
-  border: 1px solid rgba(148, 163, 184, 0.65);
-  border-radius: 8px;
-  background: rgba(248, 250, 252, 0.96);
-  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.16);
-  -webkit-backdrop-filter: blur(14px);
-  backdrop-filter: blur(14px);
-  pointer-events: auto;
-}
-
-.connections-content form,
-.connections-content label {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.connections-content form {
-  gap: 8px;
-}
-
-.connections-content label {
-  min-width: 0;
-  color: #64748b;
-  font-size: 10px;
-}
-
-.connections-content select,
-.connections-content input {
-  width: 100%;
-  min-width: 0;
-  height: 28px;
-  padding: 3px 6px;
-  border: 1px solid #cbd5e1;
-  border-radius: 4px;
-  background: #fff;
-  color: #1e293b;
-  font: inherit;
-}
-
-.connection-cable-options {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-}
-
-.connection-submit {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  min-height: 30px;
-  border: 1px solid #1d4ed8;
-  border-radius: 5px;
-  background: #2563eb;
-  color: #fff;
-  cursor: pointer;
-  font: inherit;
-  font-weight: 600;
-}
-
-.connection-submit:disabled {
-  border-color: #cbd5e1;
-  background: #e2e8f0;
-  color: #94a3b8;
-  cursor: not-allowed;
-}
-
-.connection-hint,
-.connection-message {
-  margin: 0;
-  color: #64748b;
-  font-size: 10px;
-}
-
-.connection-message.error {
-  margin-top: 8px;
-  color: #b91c1c;
-}
-
-.connection-list {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin-top: 10px;
-}
-
-.connection-row {
-  display: grid;
-  grid-template-columns: 8px minmax(0, 1fr) 26px 26px;
-  align-items: center;
-  gap: 7px;
-  padding-top: 6px;
-  border-top: 1px solid #e2e8f0;
-}
-
-.connection-status {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: #94a3b8;
-}
-
-.connection-status.status-up {
-  background: #0284c7;
-}
-
-.connection-status.status-err-disabled {
-  background: #dc2626;
-}
-
-.connection-description {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  gap: 2px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.connection-description small {
-  color: #64748b;
-  font-size: 9px;
-}
-
-.connection-method-note {
-  margin: 0 0 2px;
-  color: #64748b;
-  font-size: 9px;
-  line-height: 1.4;
-}
-
 .logical-links-overlay {
   position: absolute;
   inset: 0;
@@ -4163,6 +3995,41 @@ html,
 .logical-links-overlay line {
   cursor: pointer;
   pointer-events: stroke;
+}
+
+.logical-links-overlay .logical-link-selected {
+  stroke: #7dd3fc;
+  stroke-width: 5px;
+  stroke-linecap: round;
+  opacity: 0.78;
+  pointer-events: none;
+}
+
+.link-property-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.link-property-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  padding: 5px 8px;
+  border: 1px solid #cbd5e1;
+  border-radius: 4px;
+  background: #f8fafc;
+  color: #334155;
+  cursor: pointer;
+  font: inherit;
+  font-size: 10px;
+}
+
+.link-property-actions button:last-child {
+  border-color: #fecaca;
+  color: #b91c1c;
 }
 
 .logical-link-port-indicator {
@@ -4343,10 +4210,5 @@ html,
 }
 
 @media (max-width: 560px) {
-  .connections-panel {
-    top: 54px;
-    right: 8px;
-    width: min(300px, calc(100vw - 16px));
-  }
 }
    

@@ -26,8 +26,10 @@ export default function LogicalModeView({
   placements = EMPTY_PLACEMENTS,
   crossFloorConnections = EMPTY_PLACEMENTS,
   selectedDeviceId,
+  selectedLinkId = null,
   interactionMode = "select",
   onSelectDevice,
+  onSelectLink,
   onMoveDevice,
   onAddDevice,
   onConnectEthernet,
@@ -204,6 +206,16 @@ export default function LogicalModeView({
             const middleY = (nodeA.y + nodeB.y) / 2;
             return (
               <g key={link.id} className="logical-link-overlay">
+                {selectedLinkId === link.id && (
+                  <line
+                    x1={nodeA.x}
+                    y1={nodeA.y}
+                    x2={nodeB.x}
+                    y2={nodeB.y}
+                    className="logical-link-selected"
+                    aria-hidden="true"
+                  />
+                )}
                 <line
                   x1={nodeA.x}
                   y1={nodeA.y}
@@ -214,6 +226,10 @@ export default function LogicalModeView({
                   pointerEvents="stroke"
                   onMouseEnter={() => setHoveredLinkId(link.id)}
                   onMouseLeave={() => setHoveredLinkId(null)}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    onSelectLink?.(link.id);
+                  }}
                   aria-label={`${link.endpointA?.portName} to ${link.endpointB?.portName}`}
                 >
                   <title>{`${link.endpointA?.deviceName} ${link.endpointA?.portName} ↔ ${link.endpointB?.deviceName} ${link.endpointB?.portName}`}</title>

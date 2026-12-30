@@ -67,6 +67,7 @@ export default function CadModeView({
   importedModels = [],
   junctions = [],
   pathways = [],
+  selectedLinkId = null,
   engineeringDetail = false,
   ifcAppearance = IFC_APPEARANCE_MODES.ORIGINAL,
   onIfcAppearanceChange,
@@ -78,6 +79,7 @@ export default function CadModeView({
   gizmoMode = "translate",
   onSelectDevice,
   onSelectPathwayElement,
+  onSelectLink,
   onTransformPathwayJunction,
   onTransformChange,
   onAddManualPathway,
@@ -331,7 +333,8 @@ export default function CadModeView({
       linksRef.current,
       floorsRef.current,
       selectedDeviceId,
-      deviceModels
+      deviceModels,
+      { selectedLinkId }
     );
     const importedModel = new THREE.Group();
     for (const item of importedModelsRef.current.filter((model) => model.floorId === floor.id)) {
@@ -377,6 +380,7 @@ export default function CadModeView({
     linkGeometryKey,
     pathways,
     selectedPathwayElement,
+    selectedLinkId,
     selectedDeviceId,
   ]);
 
@@ -648,6 +652,21 @@ export default function CadModeView({
     );
     const raycaster = new THREE.Raycaster();
     raycaster.setFromCamera(pointer, rendererRef.current.camera);
+    raycaster.params.Line.threshold = 0.12;
+    const cableHit = raycaster.intersectObject(modelRef.current, true)
+      .find(({ object }) => {
+        let current = object;
+        while (current && !current.userData.linkId) current = current.parent;
+        return Boolean(current?.userData.linkId);
+      });
+    if (cableHit) {
+      let selectedCable = cableHit.object;
+      while (selectedCable && !selectedCable.userData.linkId) {
+        selectedCable = selectedCable.parent;
+      }
+      onSelectLink?.(selectedCable.userData.linkId);
+      return;
+    }
     const pathwayHit = raycaster.intersectObject(pathwayModelRef.current, true)
       .find(({ object }) => {
         let current = object;

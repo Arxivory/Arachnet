@@ -14,6 +14,28 @@ describe("ApplicationStateManager", () => {
       routeablePathwayCount: 0,
       available: false,
     });
+
+  });
+
+  test("selects cables exclusively and clears selection when the selected cable is disconnected", () => {
+    const state = new ApplicationStateManager({ seedDemoTopology: false });
+    const first = state.addDeviceFromProfile("generic-desktop-pc", "floor-1");
+    const second = state.addDeviceFromProfile("generic-desktop-pc", "floor-1");
+    const link = state.connectEthernet(
+      [...first.ports.values()][0].id,
+      [...second.ports.values()][0].id,
+      { autoRoute: false }
+    );
+
+    state.selectLink(link.id);
+    expect(state.getSnapshot()).toMatchObject({
+      selectedDeviceId: null,
+      selectedPathwayElement: null,
+      selectedLinkId: link.id,
+    });
+
+    state.disconnectEthernet(link.id);
+    expect(state.getSnapshot().selectedLinkId).toBeNull();
   });
 
   test("stores imported BIM floors and maps graph nodes to application floor ids", () => {

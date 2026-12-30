@@ -133,8 +133,9 @@ test("retains complete global coordinates for multi-floor interactive cable path
     id: "riser",
     status: "down",
     routePoints: [[1, 1, 0.2], [1, 1, 3.5], [4, 1, 6.1]],
-  }]);
+  }], "riser");
   const cable = model.children[0];
+  const highlight = model.children.find(({ name }) => name === "cable-highlight:riser");
 
   expect(Array.from(cable.geometry.attributes.position.array).map((value) =>
     Number(value.toFixed(3))
@@ -144,6 +145,35 @@ test("retains complete global coordinates for multi-floor interactive cable path
     4, 1, 6.1,
   ]);
   expect(cable.material.color.getHex()).toBe(0x94a3b8);
+  expect(cable.userData.linkId).toBe("riser");
+  expect(highlight.isLine).toBe(true);
+  expect(highlight.material.depthTest).toBe(false);
+  expect(highlight.material.opacity).toBeLessThan(1);
+  expect(Array.from(highlight.geometry.attributes.position.array))
+    .toEqual(Array.from(cable.geometry.attributes.position.array));
+  expect(highlight.renderOrder).toBeGreaterThan(cable.renderOrder);
+});
+
+test("adds an occlusion-independent highlight to the selected floor cable", () => {
+  const model = createDemoFloorModel(
+    "floor-1",
+    [],
+    [{
+      id: "cable-floor",
+      status: "up",
+      routePoints: [[2, 3, 1], [4, 3, 1], [5, 4, 1]],
+    }],
+    undefined,
+    null,
+    {},
+    { selectedLinkId: "cable-floor" }
+  );
+  const highlight = model.getObjectByName("cable-highlight:cable-floor");
+
+  expect(highlight.isLineSegments).toBe(true);
+  expect(highlight.material.depthTest).toBe(false);
+  expect(highlight.material.opacity).toBeLessThan(1);
+  expect(highlight.geometry.attributes.position.count).toBe(4);
 });
 
 test("keeps schematic cable pathway lines as the default visualization", () => {

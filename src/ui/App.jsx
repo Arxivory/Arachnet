@@ -90,6 +90,9 @@ export default function App() {
     ({ id }) => id === applicationState.selectedDeviceId
   ) ?? null;
   const selectedPathwayElement = applicationState.selectedPathwayElement;
+  const selectedLink = applicationState.links.find(
+    ({ id }) => id === applicationState.selectedLinkId
+  ) ?? null;
   const selectedJunction = selectedPathwayElement?.type === "junction"
     ? applicationState.junctions.find(({ id }) => id === selectedPathwayElement.id) ?? null
     : null;
@@ -235,6 +238,7 @@ export default function App() {
             junctions={applicationState.junctions}
             pathways={applicationState.pathways}
             selectedPathwayElement={selectedPathwayElement}
+            selectedLinkId={applicationState.selectedLinkId}
             engineeringDetail={engineeringDetail}
             ifcAppearance={ifcAppearance}
             onIfcAppearanceChange={setIfcAppearance}
@@ -247,6 +251,7 @@ export default function App() {
             gizmoMode={gizmoMode}
             onSelectDevice={(deviceId) => stateManager.selectDevice(deviceId)}
             onSelectPathwayElement={(type, id) => stateManager.selectPathwayElement(type, id)}
+            onSelectLink={(linkId) => stateManager.selectLink(linkId)}
             onTransformPathwayJunction={(junctionId, position) =>
               stateManager.updatePathwayJunctionPosition(junctionId, position)}
             onMoveDevice={(deviceId, coordinateSpace, position, spatialPosition) =>
@@ -261,9 +266,6 @@ export default function App() {
                 autoRoute: false,
               })}
             onAddManualPathway={(pathway) => stateManager.addManualPathway(pathway)}
-            onDisconnectEthernet={(linkId) => stateManager.disconnectEthernet(linkId)}
-            onSetLinkStatus={(linkId, status) =>
-              stateManager.setEthernetLinkStatus(linkId, status)}
           />
           <ConsoleSimulationLogs />
         </div>
@@ -276,16 +278,26 @@ export default function App() {
             groupByFloor={viewState.mode === "interactive"}
             selectedDeviceId={applicationState.selectedDeviceId}
             selectedPathwayElement={applicationState.selectedPathwayElement}
+            links={applicationState.links}
+            selectedLinkId={applicationState.selectedLinkId}
             onSelectDevice={(deviceId) => stateManager.selectDevice(deviceId)}
             onSelectPathwayElement={(type, id) => stateManager.selectPathwayElement(type, id)}
+            onSelectLink={(linkId) => stateManager.selectLink(linkId)}
           />
           <PropertiesPanel
             device={selectedDevice}
+            link={selectedLink}
             junction={selectedJunction}
             pathway={selectedPathway}
             connectedPathways={connectedPathways}
             floors={stateManager.floors}
             links={applicationState.links}
+            showPhysicalMeasurement={
+              viewState.mode === VIEW_MODES.CAD || viewState.mode === VIEW_MODES.INTERACTIVE
+            }
+            onDisconnectLink={(linkId) => stateManager.disconnectEthernet(linkId)}
+            onSetLinkStatus={(linkId, status) =>
+              stateManager.setEthernetLinkStatus(linkId, status)}
             onRename={(deviceId, name) => stateManager.renameDevice(deviceId, name)}
             onPositionChange={(deviceId, axis, value) =>
               stateManager.setDevicePosition(deviceId, axis, value)}

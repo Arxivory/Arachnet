@@ -164,7 +164,24 @@ function clippedSegment(start, end, lowerZ, upperZ) {
   return [pointAt(t0), pointAt(t1)];
 }
 
-function addFloorCableRoutes(group, floor, links) {
+function addCableSelectionHighlight(group, geometry, linkId, lineSegments = false) {
+  const material = new THREE.LineBasicMaterial({
+    color: 0x7dd3fc,
+    transparent: true,
+    opacity: 0.88,
+    depthTest: false,
+    depthWrite: false,
+    toneMapped: false,
+  });
+  const HighlightLine = lineSegments ? THREE.LineSegments : THREE.Line;
+  const highlight = new HighlightLine(geometry.clone(), material);
+  highlight.name = `cable-highlight:${linkId}`;
+  highlight.userData.linkId = linkId;
+  highlight.renderOrder = 20;
+  group.add(highlight);
+}
+
+function addFloorCableRoutes(group, floor, links, selectedLinkId = null) {
   for (const link of links) {
     if (!Array.isArray(link.routePoints) || link.routePoints.length < 2) continue;
     const points = [];
@@ -177,10 +194,11 @@ function addFloorCableRoutes(group, floor, links) {
         floor.zMax
       );
       if (!segment) continue;
-      for (const point of segment) {
+      segment.forEach((point, segmentPointIndex) => {
         const vertexIndex = points.length;
         const [x, y, z] = point;
-        points.push(new THREE.Vector3(x, y, z - floor.zMin));
+        const vector = new THREE.Vector3(x, y, z - floor.zMin);
+        points.push(vector);
         (link.junctionIds ?? []).forEach((junctionId, junctionIndex) => {
           const routePoint = link.routePoints[junctionIndex + 1];
           if (routePoint && Math.hypot(
@@ -192,7 +210,7 @@ function addFloorCableRoutes(group, floor, links) {
             junctionVertexMap[junctionId].push(vertexIndex);
           }
         });
-      }
+      });
     }
     if (points.length < 2) continue;
     const geometry = new THREE.BufferGeometry().setFromPoints(points);
@@ -202,8 +220,12 @@ function addFloorCableRoutes(group, floor, links) {
     });
     const cable = new THREE.LineSegments(geometry, material);
     cable.name = `cable:${link.id}`;
+    cable.userData.linkId = link.id;
     cable.userData.junctionVertexMap = junctionVertexMap;
     group.add(cable);
+    if (selectedLinkId === link.id) {
+      addCableSelectionHighlight(group, geometry, link.id, true);
+    }
   }
 }
 
@@ -285,7 +307,7 @@ export function createSpatialPathwayModel(
   return group;
 }
 
-export function createDemoLinkModel(links = []) {
+export function createDemoLinkModel(links = [], selectedLinkId = null) {
   const group = new THREE.Group();
   group.name = "network cable routes";
   for (const link of links) {
@@ -299,10 +321,14 @@ export function createDemoLinkModel(links = []) {
     });
     const cable = new THREE.Line(geometry, material);
     cable.name = `cable:${link.id}`;
+    cable.userData.linkId = link.id;
     cable.userData.junctionVertexMap = Object.fromEntries(
       (link.junctionIds ?? []).map((junctionId, index) => [junctionId, [index + 1]])
     );
     group.add(cable);
+    if (selectedLinkId === link.id) {
+      addCableSelectionHighlight(group, geometry, link.id);
+    }
   }
   return group;
 }
@@ -314,7 +340,7 @@ export function createDemoFloorModel(
   floors = DEMO_FLOORS,
   selectedDeviceId = null,
   deviceModels = {},
-  { interactiveStyle = false } = {}
+  { interactiveStyle = false, selectedLinkId = null } = {}
 ) {
   const floor = floors.find((item) => item.id === floorId);
   if (!floor) throw new Error(`Unknown floor: ${floorId}`);
@@ -388,6 +414,6 @@ export function createDemoFloorModel(
     }
     group.add(deviceGroup);
   }
-  addFloorCableRoutes(group, floor, links);
+  addFloorCableRoutes(group, floor, links, selectedLinkId);
   return group;
 }

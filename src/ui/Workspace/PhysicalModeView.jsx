@@ -20,8 +20,10 @@ export default function PhysicalModeView({
   placements = EMPTY_PLACEMENTS,
   crossFloorConnections = EMPTY_PLACEMENTS,
   selectedDeviceId,
+  selectedLinkId = null,
   interactionMode = "select",
   onSelectDevice,
+  onSelectLink,
   onMoveDevice,
   onAddDevice,
   onShowCrossFloorConnections,
@@ -103,13 +105,13 @@ export default function PhysicalModeView({
       canvas.height = Math.round(viewport.height * ratio);
       new Physical2DRenderer(canvas).render(
         { links: projectedLinks, transform, floorplanLines },
-        { pixelRatio: ratio, renderDevices: false }
+        { pixelRatio: ratio, renderDevices: false, selectedLinkId }
       );
       setRenderError("");
     } catch (error) {
       setRenderError(error.message);
     }
-  }, [floorplanLines, projectedLinks, transform, viewport]);
+  }, [floorplanLines, projectedLinks, selectedLinkId, transform, viewport]);
 
   const positionedDevices = useMemo(() => devices.flatMap((device) => {
     const spatialPosition = device.transform?.position;
@@ -290,6 +292,33 @@ export default function PhysicalModeView({
           </svg>
         )}
         <canvas ref={canvasRef} className="render-canvas" aria-label={`${floor.label} physical network plan`} />
+        <svg
+          className="physical-links-overlay"
+          viewBox={`0 0 ${viewport.width} ${viewport.height}`}
+          role="group"
+          aria-label="Physical network cables"
+        >
+          {projectedLinks.map((link) => {
+            if (!Array.isArray(link.floorplanPoints) || link.floorplanPoints.length < 2) return null;
+            const start = transform.toViewport(link.floorplanPoints[0]);
+            const end = transform.toViewport(link.floorplanPoints[link.floorplanPoints.length - 1]);
+            return (
+              <line
+                key={link.id}
+                x1={start[0]}
+                y1={start[1]}
+                x2={end[0]}
+                y2={end[1]}
+                className="physical-link-hit"
+                aria-label={`Cable ${link.endpointA?.deviceName} to ${link.endpointB?.deviceName}`}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onSelectLink?.(link.id);
+                }}
+              />
+            );
+          })}
+        </svg>
         {floor.isBimImported && floorplanLines.length === 0 && (
           <p className="bim-floorplan-notice" role="status">
             No usable floor-plan geometry was found for this level.

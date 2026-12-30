@@ -24,6 +24,7 @@ jest.mock("./CadModeView", () => (props) => (
     data-testid="cad-canvas"
     data-engineering-detail={String(props.engineeringDetail)}
     data-selected-pathway={props.selectedPathwayElement?.id ?? ""}
+    data-selected-link={props.selectedLinkId ?? ""}
   >
     3D CAD canvas
     <button
@@ -41,6 +42,7 @@ jest.mock("./InteractiveModeView", () => (props) => (
   <div
     data-testid="interactive-canvas"
     data-engineering-detail={String(props.engineeringDetail)}
+    data-selected-link={props.selectedLinkId ?? ""}
   >
     Interactive building canvas
   </div>
@@ -130,6 +132,21 @@ describe("rendering workspace UI", () => {
     act(() => controller.setMode("cad"));
     fireEvent.click(screen.getByRole("button", { name: "Select pathway junction" }));
     expect(onSelectPathwayElement).toHaveBeenCalledWith("junction", "junction-1");
+  });
+
+  test("propagates selected cable identity to all floor and building views", () => {
+    const controller = new ViewController({ floorId: "floor-1" });
+    render(
+      <Workspace
+        viewController={controller}
+        selectedLinkId="cable-1"
+      />
+    );
+
+    expect(screen.getByTestId("cad-canvas")).toHaveAttribute("data-selected-link", "cable-1");
+    act(() => controller.setMode("interactive"));
+    expect(screen.getByTestId("interactive-canvas"))
+      .toHaveAttribute("data-selected-link", "cable-1");
   });
 
   test("forwards the pathway editor close callback into the CAD view", () => {

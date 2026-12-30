@@ -3,9 +3,11 @@ import { Settings2 } from "lucide-react";
 import DeviceConfigurationModal from "./DeviceConfigurationModal";
 import DeviceTransformPanel from "./Workspace/DeviceTransformPanel";
 import PathwayProperties from "./PathwayProperties";
+import LinkProperties from "./LinkProperties";
 
 export default function PropertiesPanel({
   device = null,
+  link = null,
   junction = null,
   pathway = null,
   connectedPathways = [],
@@ -26,6 +28,9 @@ export default function PropertiesPanel({
   onUpdatePathway,
   onDeletePathwayJunction,
   onDeletePathway,
+  onDisconnectLink,
+  onSetLinkStatus,
+  showPhysicalMeasurement = false,
   onConfigurationApplied,
   pingResults = [],
 }) {
@@ -68,6 +73,21 @@ export default function PropertiesPanel({
           onUpdatePathway={onUpdatePathway}
           onDeleteJunction={onDeletePathwayJunction}
           onDeletePathway={onDeletePathway}
+        />
+      </section>
+    );
+  }
+
+  if (link) {
+    return (
+      <section className="properties-panel" aria-label="Properties">
+        <h3>Properties</h3>
+        <hr className="header-separator" />
+        <LinkProperties
+          link={link}
+          showPhysicalMeasurement={showPhysicalMeasurement}
+          onDisconnect={onDisconnectLink}
+          onSetStatus={onSetLinkStatus}
         />
       </section>
     );

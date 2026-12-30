@@ -18,12 +18,15 @@ export default function HierarchyPanel({
   devices = [],
   junctions = [],
   pathways = [],
+  links = [],
   floors = [],
   groupByFloor = false,
   selectedDeviceId = null,
   selectedPathwayElement = null,
+  selectedLinkId = null,
   onSelectDevice,
   onSelectPathwayElement,
+  onSelectLink,
 }) {
   const [activeTab, setActiveTab] = useState("devices");
   const groupedDevices = groupByFloor
@@ -61,8 +64,16 @@ export default function HierarchyPanel({
         >
           Pathways ({junctions.length + pathways.length})
         </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "cables"}
+          onClick={() => setActiveTab("cables")}
+        >
+          Cables ({links.length})
+        </button>
       </div>
-      {activeTab === "devices" ? (
+      {activeTab === "devices" && (
         devices.length === 0 ? (
           <p className="hierarchy-empty">No network devices</p>
         ) : groupedDevices.map(({ floor, devices: floorDevices }) => (
@@ -89,7 +100,8 @@ export default function HierarchyPanel({
             </ul>
           </div>
         ))
-      ) : (
+      )}
+      {activeTab === "pathways" && (
         <div className="hierarchy-pathway-list" role="tabpanel">
           {pathwayJunctions.length === 0 && pathways.length === 0 ? (
             <p className="hierarchy-empty">No cable pathways</p>
@@ -142,6 +154,32 @@ export default function HierarchyPanel({
                 </div>
               )}
             </>
+          )}
+        </div>
+      )}
+      {activeTab === "cables" && (
+        <div className="hierarchy-pathway-list" role="tabpanel">
+          {links.length === 0 ? (
+            <p className="hierarchy-empty">No cables</p>
+          ) : (
+            <ul className="hierarchy-device-list">
+              {links.map((link) => (
+                <li key={link.id} className="hierarchy-device-item">
+                  <button
+                    type="button"
+                    className={`tree-item-row${selectedLinkId === link.id ? " selected-bg" : ""}`}
+                    aria-pressed={selectedLinkId === link.id}
+                    onClick={() => onSelectLink?.(link.id)}
+                  >
+                    <Cable className="tree-icon" size={14} aria-hidden="true" />
+                    <span>
+                      {link.endpointA?.deviceName ?? "Unknown"} ↔ {link.endpointB?.deviceName ?? "Unknown"}
+                    </span>
+                    <small>{link.status}</small>
+                  </button>
+                </li>
+              ))}
+            </ul>
           )}
         </div>
       )}

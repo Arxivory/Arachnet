@@ -343,6 +343,55 @@ test("shows port indicators when hovering a logical cable", () => {
     expect(container.querySelector(".logical-link-hover-label")).toHaveTextContent("GigabitEthernet0/0");
 });
 
+test("selects logical and physical cables from their rendered line hit areas", () => {
+    const logicalState = new ApplicationStateManager({ seedDemoTopology: false });
+    const logicalA = logicalState.addDeviceFromProfile("generic-desktop-pc", "floor-1");
+    const logicalB = logicalState.addDeviceFromProfile("generic-desktop-pc", "floor-1");
+    logicalState.connectEthernet(
+      [...logicalA.ports.values()][0].id,
+      [...logicalB.ports.values()][0].id,
+      { autoRoute: false }
+    );
+    const logicalLink = logicalState.getSnapshot().links[0];
+    const onSelectLogicalLink = jest.fn();
+    const { container, rerender } = render(
+      <LogicalModeView
+        devices={logicalState.getSnapshot().devices}
+        links={[logicalLink]}
+        onSelectLink={onSelectLogicalLink}
+      />
+    );
+    fireEvent.click(container.querySelector(".logical-links-overlay line"));
+    expect(onSelectLogicalLink).toHaveBeenCalledWith(logicalLink.id);
+    rerender(
+      <LogicalModeView
+        devices={logicalState.getSnapshot().devices}
+        links={[logicalLink]}
+        selectedLinkId={logicalLink.id}
+      />
+    );
+    expect(container.querySelector(".logical-link-selected")).toBeInTheDocument();
+
+    const onSelectPhysicalLink = jest.fn();
+    const physicalLink = {
+      id: "physical-cable",
+      floorId: "floor-1",
+      floorplanPoints: [[100, 100], [400, 300]],
+      endpointA: { deviceName: "A" },
+      endpointB: { deviceName: "B" },
+    };
+    const physical = render(
+      <PhysicalModeView
+        floor={{ id: "floor-1", label: "Floor 1" }}
+        devices={[]}
+        links={[physicalLink]}
+        onSelectLink={onSelectPhysicalLink}
+      />
+    );
+    fireEvent.click(physical.container.querySelector(".physical-link-hit"));
+    expect(onSelectPhysicalLink).toHaveBeenCalledWith("physical-cable");
+  });
+
 test("keeps the Logical cable tool active while changing floors", () => {
     const state = new ApplicationStateManager({ seedDemoTopology: false });
     const first = state.addDeviceFromProfile("generic-desktop-pc", "floor-1");

@@ -6,7 +6,7 @@ export class Physical2DRenderer {
 
   render(
     { floorplanImage = null, floorplanLines = [], devices = [], links = [], transform },
-    { pixelRatio = 1, renderDevices = true } = {}
+    { pixelRatio = 1, renderDevices = true, selectedLinkId = null } = {}
   ) {
     if (!transform || typeof transform.toViewport !== "function") {
       throw new TypeError("Physical2DRenderer requires a floorplan transform.");
@@ -50,6 +50,19 @@ export class Physical2DRenderer {
         if (index === 0) context.moveTo(x, y);
         else context.lineTo(x, y);
       });
+      if (link.id === selectedLinkId) {
+        context.strokeStyle = "rgba(125, 211, 252, 0.48)";
+        context.lineWidth = 5;
+        context.lineCap = "round";
+        context.lineJoin = "round";
+        context.stroke();
+        context.beginPath();
+        link.floorplanPoints.forEach((point, index) => {
+          const [x, y] = transform.toViewport(point);
+          if (index === 0) context.moveTo(x, y);
+          else context.lineTo(x, y);
+        });
+      }
       context.strokeStyle = link.status === "up"
         ? "#0284c7"
         : link.status === "err-disabled"

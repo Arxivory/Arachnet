@@ -127,6 +127,7 @@ export class ApplicationStateManager {
     this.listeners = new Set();
     this.selectedDeviceId = null;
     this.selectedPathwayElement = null;
+    this.selectedLinkId = null;
     this.nextDeviceNumber = 1;
     this.nextLinkNumber = 1;
     this.nextManualPathwayNumber = 1;
@@ -322,6 +323,7 @@ export class ApplicationStateManager {
       selectedPathwayElement: this.selectedPathwayElement
         ? { ...this.selectedPathwayElement }
         : null,
+      selectedLinkId: this.selectedLinkId,
       pingResults: this.pingResults.map((result) => ({ ...result })),
     };
     this.listeners.forEach((listener) => listener());
@@ -759,6 +761,7 @@ export class ApplicationStateManager {
   disconnectEthernet(linkId) {
     const link = this.networkManager.disconnectEthernet(linkId);
     this.conduitRouter.releaseRoute(linkId);
+    if (this.selectedLinkId === linkId) this.selectedLinkId = null;
     this.publish();
     return link;
   }
@@ -775,9 +778,23 @@ export class ApplicationStateManager {
     if (deviceId !== null && !this.networkManager.topology.devices.has(deviceId)) {
       throw new Error(`Unknown network device: ${deviceId}`);
     }
-    if (this.selectedDeviceId === deviceId && !this.selectedPathwayElement) return;
+    if (this.selectedDeviceId === deviceId && !this.selectedPathwayElement &&
+      this.selectedLinkId === null) return;
     this.selectedDeviceId = deviceId;
     this.selectedPathwayElement = null;
+    this.selectedLinkId = null;
+    this.publish();
+  }
+
+  selectLink(linkId) {
+    if (linkId !== null && !this.networkManager.topology.links.has(linkId)) {
+      throw new Error(`Unknown network link: ${linkId}`);
+    }
+    if (this.selectedLinkId === linkId && this.selectedDeviceId === null &&
+      !this.selectedPathwayElement) return;
+    this.selectedDeviceId = null;
+    this.selectedPathwayElement = null;
+    this.selectedLinkId = linkId;
     this.publish();
   }
 
@@ -790,8 +807,10 @@ export class ApplicationStateManager {
       : this.conduitRouter.segments;
     if (!collection.has(id)) throw new Error(`Unknown pathway ${type}: ${id}`);
     if (this.selectedPathwayElement?.type === type &&
-      this.selectedPathwayElement.id === id && this.selectedDeviceId === null) return;
+      this.selectedPathwayElement.id === id && this.selectedDeviceId === null &&
+      this.selectedLinkId === null) return;
     this.selectedDeviceId = null;
+    this.selectedLinkId = null;
     this.selectedPathwayElement = { type, id };
     this.publish();
   }

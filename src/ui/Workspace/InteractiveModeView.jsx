@@ -50,6 +50,7 @@ export default function InteractiveModeView({
   importedModels = [],
   junctions = [],
   pathways = [],
+  selectedLinkId = null,
   engineeringDetail = false,
   ifcAppearance = IFC_APPEARANCE_MODES.ORIGINAL,
   onIfcAppearanceChange,
@@ -60,6 +61,7 @@ export default function InteractiveModeView({
   gizmoMode = "translate",
   onSelectDevice,
   onSelectPathwayElement,
+  onSelectLink,
   onTransformPathwayJunction,
   onTransformChange,
   active = false,
@@ -350,7 +352,7 @@ export default function InteractiveModeView({
       importedModelClonesRef.current = nextImportedModels;
       if (linkModelRef.current) world.scene.remove(linkModelRef.current);
       disposeObject(linkModelRef.current);
-      linkModelRef.current = createDemoLinkModel(linksRef.current);
+      linkModelRef.current = createDemoLinkModel(linksRef.current, selectedLinkId);
       cablePreviewIndexRef.current = createCablePreviewIndex(linkModelRef.current);
       world.addGlobalContent(linkModelRef.current);
       if (framedImportKeyRef.current !== importedGeometryKey &&
@@ -372,6 +374,7 @@ export default function InteractiveModeView({
     pathwayGeometryKey,
     selectedDeviceId,
     selectedPathwayElement,
+    selectedLinkId,
   ]);
 
   useEffect(() => {
@@ -443,6 +446,25 @@ export default function InteractiveModeView({
     );
     const raycaster = new THREE.Raycaster();
     raycaster.setFromCamera(pointer, world.camera);
+    raycaster.params.Line.threshold = 0.12;
+    const cableHit = raycaster.intersectObject(linkModelRef.current, true)
+      .find(({ object }) => {
+        let current = object;
+        while (current && !current.userData.linkId) current = current.parent;
+        return Boolean(current?.userData.linkId);
+      });
+    if (cableHit) {
+      let selectedCable = cableHit.object;
+      while (selectedCable && !selectedCable.userData.linkId) {
+        selectedCable = selectedCable.parent;
+      }
+      onSelectLink?.(selectedCable.userData.linkId);
+      event.preventDefault();
+      if (canvas.ownerDocument.pointerLockElement === canvas) {
+        canvas.ownerDocument.exitPointerLock?.();
+      }
+      return;
+    }
     const pathwayHit = raycaster.intersectObjects(pathwayModelsRef.current, true)
       .find(({ object }) => {
         let current = object;

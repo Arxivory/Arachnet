@@ -6,39 +6,40 @@
 
 ArachNet evolves the original NetArch 3D network design concept into a research-driven, static, human-in-the-loop 3D physical network planning platform. Conventional 2D schematic tools (e.g., Cisco Packet Tracer, Microsoft Visio) evaluate distances across flat Euclidean planes and ignore vertical risers, ceiling plenums, and structural barriers—causing silent post-installation failures such as Category 5e/6/6A copper runs exceeding 100 meters and overcrowded conduits.
 
-To bridge that gap, ArachNet ingests **hybrid 3D spatial inputs**—combining architectural CAD/BIM models (`.dwg`, `.dxf`, `.ifc`), optional manual pathway overrides for missing structural elements, and user-placed network devices—and discretizes them into a **Heterogeneous Spatial Graph**. Using Relational Graph Convolutional Networks (**R-GCN**) and Heterogeneous Graph Transformers (**HGT**) paired with a localized 3D $A^*$ path-repair fallback, the platform synthesizes code-compliant copper Ethernet routes, estimates material costs in Philippine Pesos (PHP), and verifies logical reachability through offline Layer 2/3 emulation.
+To bridge that gap, ArachNet ingests **hybrid 3D spatial inputs**—combining architectural CAD/BIM models (`.dwg`, `.dxf`, `.ifc`), optional manual pathway overrides for missing structural elements, and user-placed network devices—and discretizes them into a **Heterogeneous Spatial Graph**. Using Relational Graph Convolutional Networks (**R-GCN**) and Heterogeneous Graph Transformers (**HGT**) paired with a localized 3D $`A^*`$ path-repair fallback, the platform synthesizes code-compliant copper Ethernet routes, estimates material costs in Philippine Pesos (PHP), and verifies logical reachability through offline Layer 2/3 emulation.
 
 ---
 
 ## Core Concepts & Thesis Innovations
 
-- **Hybrid Spatial Graph Formulation** ($G = (V, E, X, Z)$):
-  - **Node Set** ($V = V_{\text{device}} \cup V_{\text{junction}}$):
-    - $V_{\text{device}}$: User-placed active hardware endpoints—switches, routers, workstations/end devices, and PoE-powered devices (PoE-enabled switches, IP phones, IP cameras).
-    - $V_{\text{junction}}$: Structural routing waypoints—conduit elbows, cable tray intersections, and vertical riser drops extracted from BIM/CAD geometry (`IfcFlowSegment` / `IfcFlowFitting`) or drawn manually.
-  - **Edge Set** ($E = E_{\text{conduit}} \subseteq (V_{\text{device}} \cup V_{\text{junction}}) \times V_{\text{junction}}$):
+- **Hybrid Spatial Graph Formulation** ($`G = (V, E, X, Z)`$):
+  - **Node Set** ($`V = V_{\text{device}} \cup V_{\text{junction}}`$):
+    - $`V_{\text{device}}`$: User-placed active hardware endpoints—switches, routers, workstations/end devices, and PoE-powered devices (PoE-enabled switches, IP phones, IP cameras).
+    - $`V_{\text{junction}}`$: Structural routing waypoints—conduit elbows, cable tray intersections, and vertical riser drops extracted from BIM/CAD geometry (`IfcFlowSegment` / `IfcFlowFitting`) or drawn manually.
+  - **Edge Set** ($`E = E_{\text{conduit}} \subseteq (V_{\text{device}} \cup V_{\text{junction}}) \times V_{\text{junction}}`$):
     - Two typed relations: _device-to-junction access edges_ (via Euclidean nearest-neighbor snapping) and _junction-to-junction backbone edges_ (via mesh adjacency).
-  - **Encoded Physical Features** ($X, Z$):
-    - Device features: 3D coordinates $(x, y, z)$, device type, port counts (1G copper, 10G fiber, PoE), signed PoE power budget, and bandwidth demand.
+  - **Encoded Physical Features** ($`X, Z`$):
+    - Device features: 3D coordinates ($`x, y, z`$), device type, port counts (1G copper, 10G fiber, PoE), signed PoE power budget, and bandwidth demand.
     - Junction features: 3D coordinates, junction type, tray/conduit cross-sectional capacity, and vertical riser flag.
-    - Conduit edge features: true 3D Euclidean length ($d_{ij}^{3D}$), pathway type (PVC pipe, metallic tray, ladder rack), and max fill ratio ($F_{ij}^{\max} \le 0.40$).
+    - Conduit edge features: true 3D Euclidean length ($`d_{ij}^{3D}`$), pathway type (PVC pipe, metallic tray, ladder rack), and max fill ratio ($`F_{ij}^{\max} \le 0.40`$).
 
-- **Constrained Multi-Objective Optimization** ($\mathcal{L}_{\text{total}}$):
+- **Constrained Multi-Objective Optimization** ($`\mathcal{L}_{\text{total}}`$):
   Enforces physical engineering rules during training through differentiable penalty terms inspired by classical constrained optimization:
 
-  $$
+  ```math
   \mathcal{L}_{\text{total}} = \lambda_1 \mathcal{L}_{\text{link}} + \lambda_2 \mathcal{L}_{\text{distance}} + \lambda_3 \mathcal{L}_{\text{capacity}} + \lambda_4 \mathcal{L}_{\text{poe}}
-  $$
-  - **Supervised Routing Loss** ($\mathcal{L}_{\text{link}}$): Binary cross-entropy over candidate conduit edges against optimal-path labels.
-  - **IEEE 802.3 / ANSI/TIA-568.1-E Distance Limit** ($\mathcal{L}_{\text{distance}}$): Minimizes copper length with a quadratic penalty for runs exceeding the **100 m channel ceiling** (90 m permanent link + 10 m patch/equipment cords).
-  - **NFPA 70 (NEC Chapter 9) Conduit Fill** ($\mathcal{L}_{\text{capacity}}$): Penalizes pathway bundles exceeding **40% cross-sectional fill** for 3 or more conductors (53% for 1 conductor; 31% for 2).
-  - **IEEE 802.3bt PoE Switch Budget** ($\mathcal{L}_{\text{poe}}$): Keeps cumulative powered-device draw (Type 3 up to 60 W / Type 4 up to 90 W per PD) within switch power budgets (e.g., 370 W / 740 W).
+  ```
+
+  - **Supervised Routing Loss** ($`\mathcal{L}_{\text{link}}`$): Binary cross-entropy over candidate conduit edges against optimal-path labels.
+  - **IEEE 802.3 / ANSI/TIA-568.1-E Distance Limit** ($`\mathcal{L}_{\text{distance}}`$): Minimizes copper length with a quadratic penalty for runs exceeding the **100 m channel ceiling** (90 m permanent link + 10 m patch/equipment cords).
+  - **NFPA 70 (NEC Chapter 9) Conduit Fill** ($`\mathcal{L}_{\text{capacity}}`$): Penalizes pathway bundles exceeding **40% cross-sectional fill** for 3 or more conductors (53% for 1 conductor; 31% for 2).
+  - **IEEE 802.3bt PoE Switch Budget** ($`\mathcal{L}_{\text{poe}}`$): Keeps cumulative powered-device draw (Type 3 up to 60 W / Type 4 up to 90 W per PD) within switch power budgets (e.g., 370 W / 740 W).
 
 - **Automated Path Repair Subsystem:**
-  When a GNN-synthesized candidate route breaches a physical constraint (e.g., a run slightly over 100 m), a deterministic localized 3D $A^*$ fallback reroutes the cable or recommends inserting an intermediate distribution switch before re-evaluation.
+  When a GNN-synthesized candidate route breaches a physical constraint (e.g., a run slightly over 100 m), a deterministic localized 3D $`A^*`$ fallback reroutes the cable or recommends inserting an intermediate distribution switch before re-evaluation.
 
 - **Asymptotic Scaling Advantage (Evaluated Empirically):**
-  Contrasts per-query deterministic search—worst-case $O(b^{D_{\text{search}}})$ and heap-optimized $O(\vert{}E\vert{} + \vert{}V\vert{}\log\vert{}V\vert{})$—against a fixed-layer trained GNN forward pass of $O(L \cdot (\vert{}V\vert{} + \vert{}E\vert{}) \cdot d_{\text{hidden}})$, measuring wall-clock inference latency ($t_{\text{infer}}$) in milliseconds and speedup factor ($t_{\text{exact}} / t_{\text{infer}}$).
+  Contrasts per-query deterministic search—worst-case $`O(b^{D_{\text{search}}})`$ and heap-optimized $`O(\lvert E \rvert + \lvert V \rvert \log \lvert V \rvert)`$—against a fixed-layer trained GNN forward pass of $`O(L \cdot (\lvert V \rvert + \lvert E \rvert) \cdot d_{\text{hidden}})`$, measuring wall-clock inference latency ($`t_{\text{infer}}`$) in milliseconds and speedup factor ($`t_{\text{exact}} / t_{\text{infer}}`$).
 
 - **Dynamic Cost Analysis & Bill of Materials (BoM):**
   Extracts exact 3D obstacle-aware polyline cable lengths and multiplies them by user-supplied local unit prices (PHP per meter of Cat6A cable and PVC conduit) to produce auditable cost estimates without hardcoded pricing.
@@ -116,7 +117,7 @@ To bridge that gap, ArachNet ingests **hybrid 3D spatial inputs**—combining ar
 2. **UC-02 Draw Manual Cable Pathways** _(optional extension)_: Sketch missing conduits, risers, and junctions directly in the 3D viewport when absent from imported BIM/CAD files.
 3. **UC-03 Place Network Devices:** Place switches, routers, workstations, IP phones, and IP cameras onto validated 3D surfaces.
 4. **UC-04 Define Logical Topology Connections:** Manually specify device-to-device logical links (the system does not choose the logical topology).
-5. **UC-05 Execute GNN Physical Cable Routing** _(includes Path Repair)_: Build the heterogeneous spatial graph, run R-GCN/HGT inference, and apply localized 3D $A^*$ repair or intermediate switch recommendations on violating runs.
+5. **UC-05 Execute GNN Physical Cable Routing** _(includes Path Repair)_: Build the heterogeneous spatial graph, run R-GCN/HGT inference, and apply localized 3D $`A^*`$ repair or intermediate switch recommendations on violating runs.
 6. **UC-06 Run Layer 2/3 Functional Verification** _(includes Reachability Testing)_: Verify frame switching, 802.1Q VLAN isolation, ARP resolution, and ICMP connectivity in the offline emulation engine.
 
 ---
@@ -176,21 +177,21 @@ ArachNet follows a hybrid **Design Science Research Methodology (DSRM)** and **Q
 - **Baselines (matched floorplans, devices & constraints):**
   1. Flat **2D Euclidean** planning (conventional schematic baseline)
   2. Classical **Dijkstra** shortest-path search
-  3. Modified **3D $A^*$** heuristic search (Choi et al., 2022)
-- **Statistical Test:** Paired **Wilcoxon Signed-Rank Test** ($\alpha = 0.05$) across the three core routing KPIs.
+  3. Modified **3D** $`A^*`$ heuristic search (Choi et al., 2022)
+- **Statistical Test:** Paired **Wilcoxon Signed-Rank Test** ($`\alpha = 0.05`$) across the three core routing KPIs.
 
 ### Key Performance Indicators (Core KPIs)
 
-| KPI       | Metric                                                                                | Description                                                                                             |
-| :-------- | :------------------------------------------------------------------------------------ | :------------------------------------------------------------------------------------------------------ |
-| **KPI 1** | Distance Violation Reduction Rate ($\Delta R_{\text{dist}}$)                          | % reduction in copper runs $> 100\text{ m}$ vs. flat 2D Euclidean planning                              |
-| **KPI 2** | Cabling Savings & Local Cost Differential ($L_{\text{saved}}, \Delta C_{\text{PHP}}$) | Linear meters saved and PHP material cost delta based on local vendor rates                             |
-| **KPI 3** | GNN Inference Latency ($t_{\text{infer}}$) & Speedup Factor                           | Forward-pass wall-clock time (ms) and $t_{\text{exact}} / t_{\text{infer}}$ vs. deterministic 3D search |
+| KPI       | Metric                                                                                  | Description                                                                                               |
+| :-------- | :-------------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------- |
+| **KPI 1** | Distance Violation Reduction Rate ($`\Delta R_{\text{dist}}`$)                          | % reduction in copper runs exceeding 100 m vs. flat 2D Euclidean planning                                 |
+| **KPI 2** | Cabling Savings & Local Cost Differential ($`L_{\text{saved}}, \Delta C_{\text{PHP}}`$) | Linear meters saved and PHP material cost delta based on local vendor rates                               |
+| **KPI 3** | GNN Inference Latency ($`t_{\text{infer}}`$) & Speedup Factor                           | Forward-pass wall-clock time (ms) and $`t_{\text{exact}} / t_{\text{infer}}`$ vs. deterministic 3D search |
 
 ### Supporting Verification & Usability Metrics
 
-- **Physical Compliance:** Conduit Fill Violation Rate ($R_{\text{fill}}$, 40% ceiling).
-- **Emulated Testbed Verification:** Packet Delivery Ratio (PDR), 802.1Q VLAN Isolation Accuracy ($A_{\text{VLAN}}$), and Mean End-to-End Latency ($\overline{t}_{e2e}$).
+- **Physical Compliance:** Conduit Fill Violation Rate ($`R_{\text{fill}}`$, 40% ceiling).
+- **Emulated Testbed Verification:** Packet Delivery Ratio (PDR), 802.1Q VLAN Isolation Accuracy ($`A_{\text{VLAN}}`$), and Mean End-to-End Latency ($`\overline{t}_{e2e}`$).
 - **Rendering Performance:** Viewport Render Frame Rate (FPS) and WebGL/Node.js/GPU profiling (10 warm-up passes, PyTorch Profiler + CUDA Event Timers, `performance.now()`, `process.memoryUsage()`, NVTOP/GPU-Z).
 - **Application Usability:** **ISO/IEC 25010**-aligned System Usability Scale (**SUS**) survey with **10–15 adult IT practitioners** (Network Engineers, Network Administrators, Enterprise IT Architects, Systems Integrators), analyzed via descriptive statistics (mean, standard deviation, composite SUS score).
 
@@ -198,14 +199,14 @@ ArachNet follows a hybrid **Design Science Research Methodology (DSRM)** and **Q
 
 ## Implementation Status & Current Components
 
-> **Roadmap vs. Current Code:** BIM/IFC junction extraction, manual viewport pathway drawing, FastAPI/PyG R-GCN & HGT inference, automated $A^*$ path repair, dynamic PHP BoM calculation, and EVE-NG/GNS3 export are part of the target thesis architecture currently in active development. The sections below describe what is **already implemented** in the repository.
+> **Roadmap vs. Current Code:** BIM/IFC junction extraction, manual viewport pathway drawing, FastAPI/PyG R-GCN & HGT inference, automated $`A^*`$ path repair, dynamic PHP BoM calculation, and EVE-NG/GNS3 export are part of the target thesis architecture currently in active development. The sections below describe what is **already implemented** in the repository.
 
 ### Wired Connectivity and Route Planning
 
 The current UI uses `NetworkManager` for physical Ethernet port occupancy, speed/duplex negotiation, interface line state, and link up/down behavior. A connection stores two independent route measurements:
 
 - **Logical mode** draws topology edges in abstract graph coordinates. **Physical mode** draws the flat, straight-line floorplan baseline. The demo floorplan is calibrated at 50 pixels per meter; imported plans need their own scale.
-- **CAD and Interactive modes** draw the 3D route from a structural junction graph. The current deterministic $A^*$ baseline snaps endpoints to their nearest junction and routes across tray/conduit/riser segments. It tracks 3D length and reserves conduit cross-section against the 40% fill ceiling.
+- **CAD and Interactive modes** draw the 3D route from a structural junction graph. The current deterministic $`A^*`$ baseline snaps endpoints to their nearest junction and routes across tray/conduit/riser segments. It tracks 3D length and reserves conduit cross-section against the 40% fill ceiling.
 
 The structural graph is demo fixture data, not extracted BIM geometry. The route is a deterministic research baseline, not a trained GNN result. BIM junction extraction, project-specific plan calibration, and GNN inference are upcoming integration steps. Optical links use matching fiber ports and are excluded from the copper 100-meter channel check.
 
@@ -234,7 +235,7 @@ Originally built as **NetArch** for our Software Engineering course, ArachNet is
 **Proponents (Level 4 BSCS):**
 
 - Lao, John Dray B.
-- Paradero, Shairra Marrie D. _(Project Manager)_
+- Paradero, Shairra Marrie D.
 - Reyes, El Ruth Bethel
 - Rumalay, Vince Aivan P.
 - Zaño, Lhay Ann B. _(Principal Investigator)_

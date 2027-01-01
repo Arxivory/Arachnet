@@ -12,25 +12,27 @@ To bridge that gap, ArachNet ingests **hybrid 3D spatial inputs**—combining ar
 
 ## Core Concepts & Thesis Innovations
 
-- **Hybrid Spatial Graph Formulation ($G = (V, E, X, Z)$):**
-  - **Node Set ($V = V_{\text{device}} \cup V_{\text{junction}}$):**
+- **Hybrid Spatial Graph Formulation** ($G = (V, E, X, Z)$):
+  - **Node Set** ($V = V_{\text{device}} \cup V_{\text{junction}}$):
     - $V_{\text{device}}$: User-placed active hardware endpoints—switches, routers, workstations/end devices, and PoE-powered devices (PoE-enabled switches, IP phones, IP cameras).
     - $V_{\text{junction}}$: Structural routing waypoints—conduit elbows, cable tray intersections, and vertical riser drops extracted from BIM/CAD geometry (`IfcFlowSegment` / `IfcFlowFitting`) or drawn manually.
-  - **Edge Set ($E = E_{\text{conduit}} \subseteq (V_{\text{device}} \cup V_{\text{junction}}) \times V_{\text{junction}}$):**
+  - **Edge Set** ($E = E_{\text{conduit}} \subseteq (V_{\text{device}} \cup V_{\text{junction}}) \times V_{\text{junction}}$):
     - Two typed relations: _device-to-junction access edges_ (via Euclidean nearest-neighbor snapping) and _junction-to-junction backbone edges_ (via mesh adjacency).
-  - **Encoded Physical Features ($X, Z$):**
-    - Device features: 3D coordinates $(x, y, z)$, device type, port counts ($1\text{G}$ copper, $10\text{G}$ fiber, PoE), signed PoE power budget, and bandwidth demand.
+  - **Encoded Physical Features** ($X, Z$):
+    - Device features: 3D coordinates $(x, y, z)$, device type, port counts (1G copper, 10G fiber, PoE), signed PoE power budget, and bandwidth demand.
     - Junction features: 3D coordinates, junction type, tray/conduit cross-sectional capacity, and vertical riser flag.
     - Conduit edge features: true 3D Euclidean length ($d_{ij}^{3D}$), pathway type (PVC pipe, metallic tray, ladder rack), and max fill ratio ($F_{ij}^{\max} \le 0.40$).
 
-- **Constrained Multi-Objective Optimization ($\mathcal{L}_{\text{total}}$):**
+- **Constrained Multi-Objective Optimization** ($\mathcal{L}_{\text{total}}$):
   Enforces physical engineering rules during training through differentiable penalty terms inspired by classical constrained optimization:
 
-  $$\mathcal{L}_{\text{total}} = \lambda_1 \mathcal{L}_{\text{link}} + \lambda_2 \mathcal{L}_{\text{distance}} + \lambda_3 \mathcal{L}_{\text{capacity}} + \lambda_4 \mathcal{L}_{\text{poe}}$$
-  - **Supervised Routing Loss ($\mathcal{L}_{\text{link}}$):** Binary cross-entropy over candidate conduit edges against optimal-path labels.
-  - **IEEE 802.3 / ANSI/TIA-568.1-E Distance Limit ($\mathcal{L}_{\text{distance}}$):** Minimizes copper length with a quadratic penalty for runs exceeding the **100 m channel ceiling** (90 m permanent link + 10 m patch/equipment cords).
-  - **NFPA 70 (NEC Chapter 9) Conduit Fill ($\mathcal{L}_{\text{capacity}}$):** Penalizes pathway bundles exceeding **40% cross-sectional fill** for 3 or more conductors (53% for 1 conductor; 31% for 2).
-  - **IEEE 802.3bt PoE Switch Budget ($\mathcal{L}_{\text{poe}}$):** Keeps cumulative powered-device draw (Type 3 up to 60 W / Type 4 up to 90 W per PD) within switch power budgets (e.g., 370 W / 740 W).
+  $$
+  \mathcal{L}_{\text{total}} = \lambda_1 \mathcal{L}_{\text{link}} + \lambda_2 \mathcal{L}_{\text{distance}} + \lambda_3 \mathcal{L}_{\text{capacity}} + \lambda_4 \mathcal{L}_{\text{poe}}
+  $$
+  - **Supervised Routing Loss** ($\mathcal{L}_{\text{link}}$): Binary cross-entropy over candidate conduit edges against optimal-path labels.
+  - **IEEE 802.3 / ANSI/TIA-568.1-E Distance Limit** ($\mathcal{L}_{\text{distance}}$): Minimizes copper length with a quadratic penalty for runs exceeding the **100 m channel ceiling** (90 m permanent link + 10 m patch/equipment cords).
+  - **NFPA 70 (NEC Chapter 9) Conduit Fill** ($\mathcal{L}_{\text{capacity}}$): Penalizes pathway bundles exceeding **40% cross-sectional fill** for 3 or more conductors (53% for 1 conductor; 31% for 2).
+  - **IEEE 802.3bt PoE Switch Budget** ($\mathcal{L}_{\text{poe}}$): Keeps cumulative powered-device draw (Type 3 up to 60 W / Type 4 up to 90 W per PD) within switch power budgets (e.g., 370 W / 740 W).
 
 - **Automated Path Repair Subsystem:**
   When a GNN-synthesized candidate route breaches a physical constraint (e.g., a run slightly over 100 m), a deterministic localized 3D $A^*$ fallback reroutes the cable or recommends inserting an intermediate distribution switch before re-evaluation.

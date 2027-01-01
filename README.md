@@ -26,10 +26,13 @@ To bridge that gap, ArachNet ingests **hybrid 3D spatial inputs**—combining ar
 - **Constrained Multi-Objective Optimization** ($`\mathcal{L}_{\text{total}}`$):
   Enforces physical engineering rules during training through differentiable penalty terms inspired by classical constrained optimization:
 
-  ```math
-  \mathcal{L}_{\text{total}} = \lambda_1 \mathcal{L}_{\text{link}} + \lambda_2 \mathcal{L}_{\text{distance}} + \lambda_3 \mathcal{L}_{\text{capacity}} + \lambda_4 \mathcal{L}_{\text{poe}}
-  ```
-
+  $$
+  \mathcal{L}_{\text{total}} =
+  \lambda_1 \mathcal{L}_{\text{link}} +
+  \lambda_2 \mathcal{L}_{\text{distance}} +
+  \lambda_3 \mathcal{L}_{\text{capacity}} +
+  \lambda_4 \mathcal{L}_{\text{poe}}
+  $$
   - **Supervised Routing Loss** ($`\mathcal{L}_{\text{link}}`$): Binary cross-entropy over candidate conduit edges against optimal-path labels.
   - **IEEE 802.3 / ANSI/TIA-568.1-E Distance Limit** ($`\mathcal{L}_{\text{distance}}`$): Minimizes copper length with a quadratic penalty for runs exceeding the **100 m channel ceiling** (90 m permanent link + 10 m patch/equipment cords).
   - **NFPA 70 (NEC Chapter 9) Conduit Fill** ($`\mathcal{L}_{\text{capacity}}`$): Penalizes pathway bundles exceeding **40% cross-sectional fill** for 3 or more conductors (53% for 1 conductor; 31% for 2).

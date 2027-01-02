@@ -238,7 +238,7 @@ Originally built as **NetArch** for our Software Engineering course, ArachNet is
 **Proponents (Level 4 BSCS):**
 
 - Lao, John Dray B.
-- Paradero, Shairra Marrie D.
+- Paradero, Shairra Marrie D. _(Project Manager)_
 - Reyes, El Ruth Bethel
 - Rumalay, Vince Aivan P.
 - Zaño, Lhay Ann B. _(Principal Investigator)_
